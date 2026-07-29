@@ -1,0 +1,6 @@
+build
+*.bat
+*.self
+*.elf
+*.pkg
+*.sh
