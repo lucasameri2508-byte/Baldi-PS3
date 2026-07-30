@@ -12,6 +12,9 @@
 #include "soundlib/audioplayer.h"
 #include "spu_soundmodule.bin.h"
 #include "temp_ogg_bin.h"
+#include "intro_mp3_bin.h"
+
+#include "baldi_intro_ogg_bin.h"
 
 typedef enum GameScreen { TITLE = 0, GAME } GameScreen;
 
@@ -20,6 +23,46 @@ typedef struct
     short x;
     short y;
 } BFSNode;
+
+typedef struct
+{
+    short *pcm;
+    int pcm_size;
+    int freq;
+    int stereo;
+} SoundEffect;
+
+SoundEffect baldi_intro;
+
+int LoadSFX(SoundEffect *sfx, const void *data, int size)
+{
+    sfx->pcm_size = size * 20;
+	sfx->pcm = memalign(32, sfx->pcm_size);
+
+    if(!sfx->pcm) return 0;
+    if(DecodeAudio((void *)data,size,sfx->pcm,&sfx->pcm_size,&sfx->freq,&sfx->stereo) != 0)
+    {
+        free(sfx->pcm);
+        sfx->pcm = NULL;
+        return 0;
+    }
+
+    return 1;
+}
+
+void init_sfx()
+{
+	LoadSFX(&baldi_intro, baldi_intro_ogg_bin, baldi_intro_ogg_bin_size);
+}
+
+void PlaySFX(SoundEffect *sfx)
+{
+	int voice = SND_GetFirstUnusedVoice();
+    if (voice < 1) return;
+	
+    SND_SetVoice(voice, sfx->stereo ? VOICE_STEREO_16BIT : VOICE_MONO_16BIT,
+        sfx->freq, 0, sfx->pcm, sfx->pcm_size, 255, 255, NULL);
+}
 
 #define MAX_MAP_W 256
 #define MAX_MAP_H 256
@@ -30,13 +73,11 @@ bool visited[MAX_MAP_H][MAX_MAP_W];
 short parentX[MAX_MAP_H][MAX_MAP_W];
 short parentY[MAX_MAP_H][MAX_MAP_W];
 
+char version[] = "ALPHA 0.0.1";
+
 BFSNode queue[MAX_QUEUE];
 
-bool CheckWallCollision(Vector2 pos, float radius,
-                        Color *mapPixels,
-                        int mapWidth,
-                        int mapHeight,
-                        Vector3 mapPosition)
+bool CheckWallCollision(Vector2 pos, float radius, Color *mapPixels, int mapWidth, int mapHeight, Vector3 mapPosition)
 {
     int cellX = (int)(pos.x - mapPosition.x + 0.5f);
     int cellY = (int)(pos.y - mapPosition.z + 0.5f);
@@ -155,7 +196,6 @@ void GetNextTile(int startX, int startY, int goalX, int goalY, int *nextX, int *
 
         if (px == x && py == y)
         {
-            // Already at destination
             *nextX = startX;
             *nextY = startY;
             return;
@@ -177,6 +217,14 @@ void Initialize()
 	SND_Init(spu);
 }
 
+void Intro_Play()
+{
+	FILE *fp_title;
+	fp_title = (FILE *)mem_open((char *)intro_mp3_bin, intro_mp3_bin_size);
+	PlayAudiofd(fp_title, 0, AUDIO_ONE_TIME);
+	PlaySFX(&baldi_intro);
+}
+
 int main(void)
 {
     const int screenWidth = 1280;
@@ -184,9 +232,10 @@ int main(void)
 	
 	Initialize();
     InitWindow(screenWidth, screenHeight, "Baldi's Basics for PS3 by AcidNT3.1");
+	init_sfx();
 
     Camera camera = { 0 };
-    camera.position = (Vector3){ 0.2f, 0.4f, 0.2f };
+    camera.position = (Vector3){ 0.2f, 0.4f, 0.4f };
     camera.target = (Vector3){ 0.185f, 0.4f, 0.0f };
     camera.up = (Vector3){ 0.0f, 1.0f, 0.0f };
     camera.fovy = 90.0f;
@@ -358,17 +407,20 @@ int main(void)
 	
 	float cirnoAngle = 0.0f;
 	float pulse = 0.0f;
-	bool play_bgm = true;
+	bool play_bgm = false;
+	
+	bool bald_intro = true;
 	
     while (!WindowShouldClose())
     {
+		sysUtilCheckCallback();
 		switch (currentScreen)
         {
 			case GAME:
 			{
-				if(play_bgm)
+				if(!play_bgm)
 				{
-					play_bgm = false;
+					play_bgm = true;
 					
 					FILE *fp;
 					fp = (FILE *)mem_open((char *)temp_ogg_bin, temp_ogg_bin_size);
@@ -389,16 +441,14 @@ int main(void)
 				if (fabsf(rx) < 0.15f) rx = 0.0f;
 
 				yaw -= rx * mouseSensitivity * dt;
+				Vector3 forward = {sinf(yaw), 0.0f, cosf(yaw)};
+				forward = Vector3Normalize(forward);
 				
 				float viewYaw = yaw;
-
-				if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1))
-				{
-					viewYaw += PI;
-				}
+				if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1)) viewYaw += PI;
+				Vector3 viewForward = {sinf(viewYaw), 0.0f, cosf(viewYaw)};
+				viewForward = Vector3Normalize(viewForward);
 				
-				Vector3 forward = {sinf(viewYaw), 0.0f, cosf(viewYaw)};
-				forward = Vector3Normalize(forward);
 				Vector3 right = {-cosf(yaw ), 0.0f, sinf(yaw)};
 				
 				camera.position.x += forward.x * (-ly) * moveSpeed * dt;
@@ -408,7 +458,7 @@ int main(void)
 				camera.position.z += right.z * lx * moveSpeed * dt;
 				
 				camera.position.y = 0.4f;
-				camera.target = Vector3Add(camera.position, forward);
+				camera.target = Vector3Add(camera.position, viewForward);
 				
 				Vector2 playerPos = { camera.position.x, camera.position.z };
 				float Radius = 0.15f;
@@ -418,21 +468,17 @@ int main(void)
 					camera.position = oldCamPos;
 				}
 				
-				camera.target.x = camera.position.x + forward.x;
-				camera.target.y = camera.position.y;
-				camera.target.z = camera.position.z + forward.z;
-				
 				pathTimer += dt;
 				
-				if (pathTimer >= 0.05f)
+				int startX = (int)(cirnoPos.x - mapPosition.x);
+				int startY = (int)(cirnoPos.z - mapPosition.z);
+
+				int goalX = (int)(camera.position.x - mapPosition.x);
+				int goalY = (int)(camera.position.z - mapPosition.z);
+				
+				if (pathTimer >= 0.1f)
 				{
 					pathTimer = 0.0f;
-
-					int startX = (int)(cirnoPos.x - mapPosition.x);
-					int startY = (int)(cirnoPos.z - mapPosition.z);
-
-					int goalX = (int)(camera.position.x - mapPosition.x);
-					int goalY = (int)(camera.position.z - mapPosition.z);
 					
 					startX = Clamp(startX, 0, mapWidth-1);
 					startY = Clamp(startY, 0, mapHeight-1);
@@ -450,15 +496,26 @@ int main(void)
 					}
 				}
 				
-				float targetX = mapPosition.x + nextTileX + 0.5f;
-				float targetZ = mapPosition.z + nextTileY + 0.5f;
+				float targetX;
+				float targetZ;
+				
+				if (startX == goalX && startY == goalY)
+				{
+					targetX = camera.position.x;
+					targetZ = camera.position.z;
+				}
+				else
+				{
+					targetX = mapPosition.x + nextTileX + 0.5f;
+					targetZ = mapPosition.z + nextTileY + 0.5f;
+				}
 
 				float dx = targetX - cirnoPos.x;
 				float dz = targetZ - cirnoPos.z;
 
 				float dist = sqrtf(dx*dx + dz*dz);
 
-				if (dist > 0.02f)
+				if (dist > 0.09f)
 				{
 					dx /= dist;
 					dz /= dist;
@@ -472,30 +529,48 @@ int main(void)
 						cirnoPos.z = newZ;
 					}
 				}
+				else
+				{
+					StopAudio();
+					cirnoPos = (Vector3){ 6.7f, 0.0f, 6.7f };
+					cirnoAngle = 0.0f;
+					beatTimer = 0.0f;
+					beatValue = 0.0f;
+					nextTileX = 0;
+					nextTileY = 0;
+					pathTimer = 0.0f;
+					yaw = 0.0f;
+					camera.position = (Vector3){0.2f, 0.4f, 0.4f};
+					camera.target = (Vector3){0.185f, 0.4f, 0.0f};
+					camera.up = (Vector3){0.0f, 1.0f, 0.0f};
+					camera.fovy = 90.0f;
+					play_bgm = false;
+					bald_intro = true;
+					currentScreen = TITLE;
+				}
 
-				cirnoAngle = atan2f(camera.position.x - cirnoPos.x, camera.position.z - cirnoPos.z) * RAD2DEG;
-				cirnoAngle -= 67.0f;
-				cirnoAngle += 180.0f;
+				//cirnoAngle = atan2f(camera.position.x - cirnoPos.x, camera.position.z - cirnoPos.z) * RAD2DEG;
+				cirnoAngle -= 6.7f;
+				//cirnoAngle += 180.0f;
 				
 				beatTimer += dt;
 
 				float beatLength = 60.0f / bpm;
-
-				// 0..1 every beat
 				beatValue = fmodf(beatTimer, beatLength) / beatLength;
-
-				// Smooth pulse
 				pulse = sinf(beatValue * PI);
-				
-				s32 temp_t = GetTimeAudio();
-				if(temp_t >= 26488-50) SetTimeAudio(185392-50);
-				
 				break;
 			}
 			case TITLE:
 			{
+				if(bald_intro)
+				{
+					Intro_Play();
+					bald_intro = false;
+				}
+			
 				if(IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT))
 				{
+					StopAudio();
 					currentScreen = GAME;
 				}
 				break;
@@ -503,6 +578,7 @@ int main(void)
 			default: break;
 		}
 		
+		if(play_bgm && GetTimeAudio() >= 185450) SetTimeAudio(0);
 		
         BeginDrawing();
 
@@ -518,27 +594,29 @@ int main(void)
 							
 							DrawModel(WallModel, mapPosition, 1.0f, WHITE);
 							
-							DrawModelEx(model2, cirnoPos, (Vector3){0,1,0}, cirnoAngle, (Vector3){0.5f, 0.5f - pulse*0.1f, 0.5f}, WHITE);
+							DrawModelEx(model2, cirnoPos, (Vector3){0,1,0}, cirnoAngle, (Vector3){0.5f, 0.5f - pulse*0.2f, 0.5f}, WHITE);
 							
 							DrawModel(ceilingModel, (Vector3){mapPosition.x + mapWidth/2.0f, wallHeight, mapPosition.z + mapHeight/2.0f}, 2.0f, WHITE);
 						rlEnableBackfaceCulling();
 					EndMode3D();
 					
-					char buf[64];
-					sprintf(buf, "Next: %d %d", nextTileX, nextTileY);
-					DrawText(buf, 10, 60, 20, RED);
 					break;
 				}
 				case TITLE:
 				{
-					DrawText("PRESS START!", 120, 120, 60, BLACK);
+					DrawText("BALDI'S BASICS FOR PS3 by AcidNT3.1", 240, 120, 60, BLACK);
+					DrawText("PRESS START!", 240, 220, 60, BLACK);
+					DrawText("What's new?\n"
+							"* Fixed Back view behaviour\n"
+							"* Changed music\n"
+							"+ Cirno now kills you", 240, 440, 40, BLACK);
 					break;
 				}
 				default: break;
 			}
-			DrawText("BALDI'S BASICS FOR PS3 REWRITING TEST 0", 10, 90, 20, BLACK);
 			
-            DrawFPS(10, 10);
+			DrawText(version, 10, 10, 30, BLACK);
+            DrawFPS(10, 50);
         EndDrawing();
     }
     // UnloadModel(model2);
