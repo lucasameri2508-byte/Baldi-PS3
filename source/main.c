@@ -1,3 +1,5 @@
+char version[] = "ALPHA 0.0.1";
+
 #include "raylib.h"
 #include "raymath.h"
 #include "rlgl.h"
@@ -72,8 +74,6 @@ bool visited[MAX_MAP_H][MAX_MAP_W];
 
 short parentX[MAX_MAP_H][MAX_MAP_W];
 short parentY[MAX_MAP_H][MAX_MAP_W];
-
-char version[] = "ALPHA 0.0.1";
 
 BFSNode queue[MAX_QUEUE];
 
@@ -225,6 +225,42 @@ void Intro_Play()
 	PlaySFX(&baldi_intro);
 }
 
+/* Classroom state is declared before main because the game loop toggles doors. */
+typedef enum
+{
+    DOOR_NORTH,
+    DOOR_SOUTH
+} DoorSide;
+
+typedef struct
+{
+    int left;
+    int top;
+    int right;
+    int bottom;
+    int doorTile;
+    DoorSide doorSide;
+    bool doorOpen;
+    float openTimer;
+} Classroom;
+
+#define CLASSROOM_COUNT 4
+
+static Classroom classrooms[CLASSROOM_COUNT] =
+{
+    {  2,  2,  7,  6,  4, DOOR_SOUTH, false, 0.0f },
+    { 25,  2, 30,  6, 27, DOOR_SOUTH, false, 0.0f },
+    {  2, 10,  7, 14,  4, DOOR_NORTH, false, 0.0f },
+    { 25, 10, 30, 14, 27, DOOR_NORTH, false, 0.0f }
+};
+
+static bool CheckClassroomCollision(Vector2 pos, float radius, Vector3 mapPosition);
+static int FindNearbyClassroomDoor(Vector3 playerPosition, Vector3 mapPosition);
+static void OpenClassroomDoor(int doorIndex);
+static void ResetClassroomDoors(void);
+static void UpdateClassroomDoors(float dt, Vector3 playerPosition, Vector3 cirnoPosition, Vector3 mapPosition);
+static void DrawClassrooms(Vector3 mapPosition, Model doorModel, Model classroomFloorModel);
+
 int main(void)
 {
     const int screenWidth = 1280;
@@ -359,6 +395,7 @@ int main(void)
     Texture2D textureCeiling = LoadTexture("/dev_hdd0/game/BALDI4PS3/USRDIR/data/ceiling.png");
     Texture2D textureFloor = LoadTexture("/dev_hdd0/game/BALDI4PS3/USRDIR/data/floor.png");
     Texture2D textureFloor2 = LoadTexture("/dev_hdd0/game/BALDI4PS3/USRDIR/data/floor2.png");
+    Texture2D textureDoor = LoadTexture("/dev_hdd0/game/BALDI4PS3/USRDIR/data/class_door.png");
 
     // Make sure they tile seamlessly across the grid coordinates
     SetTextureWrap(textureWall, TEXTURE_WRAP_REPEAT);
@@ -390,6 +427,28 @@ int main(void)
 	Model floorModel = LoadModelFromMesh(floorMesh);
 	
 	floorModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = textureFloor;
+
+	/* The classroom interiors are separate floor planes using the supplied floor2 texture. */
+	Mesh classroomFloorMesh = GenMeshPlane(4.0f, 3.0f, 4, 3);
+	UploadMesh(&classroomFloorMesh, false);
+	Model classroomFloorModel = LoadModelFromMesh(classroomFloorMesh);
+	classroomFloorModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = textureFloor2;
+
+	/* A single vertical quad keeps the door completely flat, unlike DrawCube. */
+	Mesh doorMesh = { 0 };
+	doorMesh.vertexCount = 4;
+	doorMesh.triangleCount = 2;
+	doorMesh.vertices = (float *)MemAlloc(12 * sizeof(float));
+	doorMesh.texcoords = (float *)MemAlloc(8 * sizeof(float));
+	doorMesh.normals = (float *)MemAlloc(12 * sizeof(float));
+	doorMesh.indices = (unsigned short *)MemAlloc(6 * sizeof(unsigned short));
+	memcpy(doorMesh.vertices, (float[]){ -0.5f, 0.0f, 0.0f,  -0.5f, 1.0f, 0.0f,  0.5f, 1.0f, 0.0f,  0.5f, 0.0f, 0.0f }, 12 * sizeof(float));
+	memcpy(doorMesh.texcoords, (float[]){ 0.0f, 1.0f,  0.0f, 0.0f,  1.0f, 0.0f,  1.0f, 1.0f }, 8 * sizeof(float));
+	memcpy(doorMesh.normals, (float[]){ 0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 1.0f }, 12 * sizeof(float));
+	memcpy(doorMesh.indices, (unsigned short[]){ 0, 1, 2,  2, 3, 0 }, 6 * sizeof(unsigned short));
+	UploadMesh(&doorMesh, false);
+	Model doorModel = LoadModelFromMesh(doorMesh);
+	doorModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = textureDoor;
 	
 	Model ceilingModel = LoadModelFromMesh(floorMesh);
 
@@ -459,16 +518,29 @@ int main(void)
 				
 				camera.position.y = 0.4f;
 				camera.target = Vector3Add(camera.position, viewForward);
+
+				int nearbyDoor = FindNearbyClassroomDoor(camera.position, mapPosition);
+				if (nearbyDoor >= 0 && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN))
+				{
+					if (classrooms[nearbyDoor].doorOpen)
+					{
+						classrooms[nearbyDoor].doorOpen = false;
+						classrooms[nearbyDoor].openTimer = 0.0f;
+					}
+					else OpenClassroomDoor(nearbyDoor);
+				}
+				UpdateClassroomDoors(dt, camera.position, cirnoPos, mapPosition);
 				
 				Vector2 playerPos = { camera.position.x, camera.position.z };
 				float Radius = 0.15f;
 				
-				if (CheckWallCollision(playerPos, Radius, mapPixels, mapWidth, mapHeight, mapPosition))
+				if (CheckWallCollision(playerPos, Radius, mapPixels, mapWidth, mapHeight, mapPosition) ||
+					CheckClassroomCollision(playerPos, Radius, mapPosition))
 				{
 					camera.position = oldCamPos;
 				}
 				
-				pathTimer += dt;
+				//pathTimer += dt;
 				
 				int startX = (int)(cirnoPos.x - mapPosition.x);
 				int startY = (int)(cirnoPos.z - mapPosition.z);
@@ -517,13 +589,17 @@ int main(void)
 
 				if (dist > 0.09f)
 				{
+					int cirnoDoor = FindNearbyClassroomDoor(cirnoPos, mapPosition);
+					if (cirnoDoor >= 0) OpenClassroomDoor(cirnoDoor);
+
 					dx /= dist;
 					dz /= dist;
 
 					float newX = cirnoPos.x + dx * cirnoSpeed * dt;
 					float newZ = cirnoPos.z + dz * cirnoSpeed * dt;
 
-					if (!CheckWallCollision((Vector2){newX, newZ}, Radius, mapPixels, mapWidth, mapHeight, mapPosition))
+					if (!CheckWallCollision((Vector2){newX, newZ}, Radius, mapPixels, mapWidth, mapHeight, mapPosition) &&
+						!CheckClassroomCollision((Vector2){newX, newZ}, Radius, mapPosition))
 					{
 						cirnoPos.x = newX;
 						cirnoPos.z = newZ;
@@ -546,6 +622,7 @@ int main(void)
 					camera.fovy = 90.0f;
 					play_bgm = false;
 					bald_intro = true;
+					ResetClassroomDoors();
 					currentScreen = TITLE;
 				}
 
@@ -562,6 +639,7 @@ int main(void)
 			}
 			case TITLE:
 			{
+				ResetClassroomDoors();
 				if(bald_intro)
 				{
 					Intro_Play();
@@ -593,6 +671,7 @@ int main(void)
 							DrawModel(floorModel, (Vector3){mapPosition.x + mapWidth/2.0f, 0.0f, mapPosition.z + mapHeight/2.0f}, 1.0f, WHITE);
 							
 							DrawModel(WallModel, mapPosition, 1.0f, WHITE);
+							DrawClassrooms(mapPosition, doorModel, classroomFloorModel);
 							
 							DrawModelEx(model2, cirnoPos, (Vector3){0,1,0}, cirnoAngle, (Vector3){0.5f, 0.5f - pulse*0.2f, 0.5f}, WHITE);
 							
@@ -619,16 +698,116 @@ int main(void)
             DrawFPS(10, 50);
         EndDrawing();
     }
-    // UnloadModel(model2);
-    // UnloadModel(WallModel);
-    // UnloadModel(floorModel);
-    // UnloadModel(ceilingModel);
-    // UnloadTexture(textureWall);
-    // UnloadTexture(textureCeiling);
-    // UnloadTexture(textureFloor);
-    // UnloadTexture(textureFloor2);
-    // UnloadTexture(texture2);
-    // UnloadImageColors(mapPixels);
     CloseWindow();
     return 0;
+}
+
+static bool CheckClassroomCollision(Vector2 pos, float radius, Vector3 mapPosition)
+{
+    for (int i = 0; i < CLASSROOM_COUNT; i++)
+    {
+        Classroom *room = &classrooms[i];
+        float door = mapPosition.x + room->doorTile;
+        float doorZ = mapPosition.z + ((room->doorSide == DOOR_NORTH) ? room->top : room->bottom);
+
+        if (!room->doorOpen &&
+            CheckCollisionCircleRec(pos, radius, (Rectangle){ door, doorZ - 0.05f, 1.0f, 0.10f }))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static int FindNearbyClassroomDoor(Vector3 playerPosition, Vector3 mapPosition)
+{
+    int nearest = -1;
+    float nearestDistanceSq = 1.25f * 1.25f;
+
+    for (int i = 0; i < CLASSROOM_COUNT; i++)
+    {
+        Classroom *room = &classrooms[i];
+        float doorX = mapPosition.x + room->doorTile + 0.5f;
+        float doorZ = mapPosition.z + ((room->doorSide == DOOR_NORTH) ? room->top : room->bottom);
+        float dx = playerPosition.x - doorX;
+        float dz = playerPosition.z - doorZ;
+        float distanceSq = dx * dx + dz * dz;
+
+        if (distanceSq < nearestDistanceSq)
+        {
+            nearestDistanceSq = distanceSq;
+            nearest = i;
+        }
+    }
+
+    return nearest;
+}
+
+static void OpenClassroomDoor(int doorIndex)
+{
+    if (doorIndex < 0 || doorIndex >= CLASSROOM_COUNT) return;
+
+    classrooms[doorIndex].doorOpen = true;
+    classrooms[doorIndex].openTimer = 3.0f;
+}
+
+static void ResetClassroomDoors(void)
+{
+    for (int i = 0; i < CLASSROOM_COUNT; i++)
+    {
+        classrooms[i].doorOpen = false;
+        classrooms[i].openTimer = 0.0f;
+    }
+}
+
+static void UpdateClassroomDoors(float dt, Vector3 playerPosition, Vector3 cirnoPosition, Vector3 mapPosition)
+{
+    for (int i = 0; i < CLASSROOM_COUNT; i++)
+    {
+        Classroom *room = &classrooms[i];
+        if (!room->doorOpen) continue;
+
+        room->openTimer -= dt;
+        if (room->openTimer > 0.0f) continue;
+
+        float doorX = mapPosition.x + room->doorTile + 0.5f;
+        float doorZ = mapPosition.z + ((room->doorSide == DOOR_NORTH) ? room->top : room->bottom);
+        float playerX = playerPosition.x - doorX;
+        float playerZ = playerPosition.z - doorZ;
+        float cirnoX = cirnoPosition.x - doorX;
+        float cirnoZ = cirnoPosition.z - doorZ;
+
+        /* Do not close a door through either character. */
+        if ((playerX * playerX + playerZ * playerZ < 0.70f * 0.70f) ||
+            (cirnoX * cirnoX + cirnoZ * cirnoZ < 0.70f * 0.70f))
+        {
+            room->openTimer = 0.10f;
+        }
+        else room->doorOpen = false;
+    }
+}
+
+static void DrawClassrooms(Vector3 mapPosition, Model doorModel, Model classroomFloorModel)
+{
+    for (int i = 0; i < CLASSROOM_COUNT; i++)
+    {
+        Classroom *room = &classrooms[i];
+        float doorX = mapPosition.x + room->doorTile + 0.5f;
+        float doorZ = mapPosition.z + ((room->doorSide == DOOR_NORTH) ? room->top : room->bottom);
+
+        DrawModel(classroomFloorModel,
+            (Vector3){ mapPosition.x + (room->left + room->right) * 0.5f, 0.01f,
+                       mapPosition.z + (room->top + room->bottom) * 0.5f },
+            1.0f, WHITE);
+
+        if (!room->doorOpen)
+        {
+            DrawModel(doorModel, (Vector3){ doorX, 0.0f, doorZ }, 1.0f, WHITE);
+        }
+        else
+        {
+            DrawModel(doorModel, (Vector3){ doorX + 0.55f, 0.0f, doorZ }, 0.10f, WHITE);
+        }
+    }
 }
