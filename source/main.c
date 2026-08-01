@@ -79,49 +79,93 @@ BFSNode queue[MAX_QUEUE];
 
 bool CheckWallCollision(Vector2 pos, float radius, Color *mapPixels, int mapWidth, int mapHeight, Vector3 mapPosition)
 {
-    int cellX = (int)(pos.x - mapPosition.x + 0.5f);
-    int cellY = (int)(pos.y - mapPosition.z + 0.5f);
+    int cellX = (int)(pos.x - mapPosition.x);
+    int cellY = (int)(pos.y - mapPosition.z);
 
-    if (cellX < 0) cellX = 0;
-    else if (cellX >= mapWidth) cellX = mapWidth - 1;
-
-    if (cellY < 0) cellY = 0;
-    else if (cellY >= mapHeight) cellY = mapHeight - 1;
+    if (cellX < 0 || cellX >= mapWidth || cellY < 0 || cellY >= mapHeight) return true;
 
     for (int y = cellY - 1; y <= cellY + 1; y++)
     {
-        if (y < 0 || y >= mapHeight) continue;
-
         for (int x = cellX - 1; x <= cellX + 1; x++)
         {
-            if (x < 0 || x >= mapWidth) continue;
+            if (x < 0 || x >= mapWidth || y < 0 || y >= mapHeight) continue;
 
-            if (mapPixels[y * mapWidth + x].r == 255)
+            Color current = mapPixels[y * mapWidth + x];
+
+            // IGNORE doors (blue pixels) so players can walk through them
+            if (current.b == 255) continue;
+
+            float left   = mapPosition.x + (float)x;
+            float right  = left + 1.0f;
+            float top    = mapPosition.z + (float)y;
+            float bottom = top + 1.0f;
+
+            // West Boundary Wall
+            if (x > 0)
             {
-                float blockLeft   = mapPosition.x + (float)x;
-                float blockRight  = blockLeft + 1.0f;
-                float blockTop    = mapPosition.z + (float)y;
-                float blockBottom = blockTop + 1.0f;
+                Color leftNeighbor = mapPixels[y * mapWidth + (x - 1)];
+                if (leftNeighbor.b != 255)
+                {
+                    bool isOuter = (current.r == 0 && current.g == 0 && current.b == 0) || 
+                                   (leftNeighbor.r == 0 && leftNeighbor.g == 0 && leftNeighbor.b == 0);
+                                   
+                    if (isOuter && (current.r != leftNeighbor.r || current.g != leftNeighbor.g || current.b != leftNeighbor.b))
+                    {
+                        if (CheckCollisionCircleRec(pos, radius, (Rectangle){ left - 0.02f, top, 0.04f, 1.0f }))
+                            return true;
+                    }
+                }
+            }
 
-                if ((x == 0 || mapPixels[y * mapWidth + (x - 1)].r != 255) &&
-                    CheckCollisionCircleRec(pos, radius,
-                        (Rectangle){ blockLeft - 0.05f, blockTop, 0.05f, 1.0f }))
-                    return true;
+            // East Boundary Wall
+            if (x < mapWidth - 1)
+            {
+                Color rightNeighbor = mapPixels[y * mapWidth + (x + 1)];
+                if (rightNeighbor.b != 255)
+                {
+                    bool isOuter = (current.r == 0 && current.g == 0 && current.b == 0) || 
+                                   (rightNeighbor.r == 0 && rightNeighbor.g == 0 && rightNeighbor.b == 0);
 
-                if ((x == mapWidth - 1 || mapPixels[y * mapWidth + (x + 1)].r != 255) &&
-                    CheckCollisionCircleRec(pos, radius,
-                        (Rectangle){ blockRight, blockTop, 0.05f, 1.0f }))
-                    return true;
+                    if (isOuter && (current.r != rightNeighbor.r || current.g != rightNeighbor.g || current.b != rightNeighbor.b))
+                    {
+                        if (CheckCollisionCircleRec(pos, radius, (Rectangle){ right - 0.02f, top, 0.04f, 1.0f }))
+                            return true;
+                    }
+                }
+            }
 
-                if ((y == 0 || mapPixels[(y - 1) * mapWidth + x].r != 255) &&
-                    CheckCollisionCircleRec(pos, radius,
-                        (Rectangle){ blockLeft, blockTop - 0.05f, 1.0f, 0.05f }))
-                    return true;
+            // North Boundary Wall
+            if (y > 0)
+            {
+                Color topNeighbor = mapPixels[(y - 1) * mapWidth + x];
+                if (topNeighbor.b != 255)
+                {
+                    bool isOuter = (current.r == 0 && current.g == 0 && current.b == 0) || 
+                                   (topNeighbor.r == 0 && topNeighbor.g == 0 && topNeighbor.b == 0);
 
-                if ((y == mapHeight - 1 || mapPixels[(y + 1) * mapWidth + x].r != 255) &&
-                    CheckCollisionCircleRec(pos, radius,
-                        (Rectangle){ blockLeft, blockBottom, 1.0f, 0.05f }))
-                    return true;
+                    if (isOuter && (current.r != topNeighbor.r || current.g != topNeighbor.g || current.b != topNeighbor.b))
+                    {
+                        if (CheckCollisionCircleRec(pos, radius, (Rectangle){ left, top - 0.02f, 1.0f, 0.04f }))
+                            return true;
+                    }
+                }
+            }
+
+            // South Boundary Wall
+            if (y < mapHeight - 1)
+            {
+                Color bottomNeighbor = mapPixels[(y + 1) * mapWidth + x];
+                if (bottomNeighbor.b != 255)
+                {
+                    bool isOuter = (current.r == 0 && current.g == 0 && current.b == 0) || 
+                                   (bottomNeighbor.r == 0 && bottomNeighbor.g == 0 && bottomNeighbor.b == 0);
+
+                    if (isOuter && (current.r != bottomNeighbor.r || current.g != bottomNeighbor.g || current.b != bottomNeighbor.b))
+                    {
+                        if (CheckCollisionCircleRec(pos, radius, (Rectangle){ left, bottom - 0.02f, 1.0f, 0.04f }))
+                            return true;
+                    }
+                }
             }
         }
     }
@@ -225,11 +269,14 @@ void Intro_Play()
 	PlaySFX(&baldi_intro);
 }
 
-/* Classroom state is declared before main because the game loop toggles doors. */
+#define MAX_CLASSROOMS 16
+
 typedef enum
 {
     DOOR_NORTH,
-    DOOR_SOUTH
+    DOOR_SOUTH,
+    DOOR_WEST,
+    DOOR_EAST
 } DoorSide;
 
 typedef struct
@@ -238,21 +285,61 @@ typedef struct
     int top;
     int right;
     int bottom;
-    int doorTile;
+    int doorTileX;
+    int doorTileY;
     DoorSide doorSide;
     bool doorOpen;
     float openTimer;
 } Classroom;
 
-#define CLASSROOM_COUNT 4
+static Classroom classrooms[MAX_CLASSROOMS];
+static int classroomCount = 0;
 
-static Classroom classrooms[CLASSROOM_COUNT] =
+// Scan bitmap for classroom floors (Green) and doors (Blue)
+void LoadClassroomsFromBitmap(Color *mapPixels, int mapWidth, int mapHeight)
 {
-    {  2,  2,  7,  6,  4, DOOR_SOUTH, false, 0.0f },
-    { 25,  2, 30,  6, 27, DOOR_SOUTH, false, 0.0f },
-    {  2, 10,  7, 14,  4, DOOR_NORTH, false, 0.0f },
-    { 25, 10, 30, 14, 27, DOOR_NORTH, false, 0.0f }
-};
+    classroomCount = 0;
+
+    for (int y = 0; y < mapHeight; y++)
+    {
+        for (int x = 0; x < mapWidth; x++)
+        {
+            Color c = mapPixels[y * mapWidth + x];
+
+            // Blue pixel represents a Door
+            if (c.r == 0 && c.g == 0 && c.b == 255)
+            {
+                if (classroomCount >= MAX_CLASSROOMS) break;
+
+                Classroom room = { 0 };
+                room.doorTileX = x;
+                room.doorTileY = y;
+                room.doorOpen = false;
+                room.openTimer = 0.0f;
+
+                // Determine door orientation based on neighboring wall/floor tiles
+                if (y > 0 && mapPixels[(y - 1) * mapWidth + x].g == 255)
+                {
+                    room.doorSide = DOOR_SOUTH; // Room is north of the door
+                }
+                else if (y < mapHeight - 1 && mapPixels[(y + 1) * mapWidth + x].g == 255)
+                {
+                    room.doorSide = DOOR_NORTH; // Room is south of the door
+                }
+                else if (x > 0 && mapPixels[y * mapWidth + (x - 1)].g == 255)
+                {
+                    room.doorSide = DOOR_EAST;  // Room is west of the door
+                }
+                else
+                {
+                    room.doorSide = DOOR_WEST;  // Room is east of the door
+                }
+
+                classrooms[classroomCount++] = room;
+            }
+        }
+    }
+}
 
 static bool CheckClassroomCollision(Vector2 pos, float radius, Vector3 mapPosition);
 static int FindNearbyClassroomDoor(Vector3 playerPosition, Vector3 mapPosition);
@@ -282,21 +369,61 @@ int main(void)
     
     int mapWidth = imMap.width;
     int mapHeight = imMap.height;
+	LoadClassroomsFromBitmap(mapPixels, mapWidth, mapHeight);
 	
 	Vector3 cirnoPos = { 6.7f, 0.0f, 6.7f };
 	float cirnoSpeed = 2.9f;
-    
+	
+    #define ADD_VERTEX(vx, vy, vz, tx, ty, nx, ny, nz) \
+        mesh.vertices[vIdx++] = (vx); mesh.vertices[vIdx++] = (vy); mesh.vertices[vIdx++] = (vz); \
+        mesh.texcoords[tIdx++] = (tx); mesh.texcoords[tIdx++] = (ty); \
+        mesh.normals[nIdx++] = (nx); mesh.normals[nIdx++] = (ny); mesh.normals[nIdx++] = (nz);
+
+    #define ADD_INDICES() \
+        mesh.indices[iIdx++] = vertCounter;     mesh.indices[iIdx++] = vertCounter + 1; mesh.indices[iIdx++] = vertCounter + 2; \
+        mesh.indices[iIdx++] = vertCounter + 2; mesh.indices[iIdx++] = vertCounter + 3; mesh.indices[iIdx++] = vertCounter; \
+        vertCounter += 4;
+
+    // 1. Pass 1: Count boundaries, ignoring internal room partitions
     int wallQuadCount = 0;
     for (int y = 0; y < mapHeight; y++)
     {
         for (int x = 0; x < mapWidth; x++)
         {
-            if (mapPixels[y * mapWidth + x].r == 255)
+            Color current = mapPixels[y * mapWidth + x];
+            
+            // Check Right neighbor (Vertical wall)
+            if (x < mapWidth - 1)
             {
-                if (x == 0 || mapPixels[y * mapWidth + (x - 1)].r != 255) wallQuadCount++;
-                if (x == (mapWidth - 1) || mapPixels[y * mapWidth + (x + 1)].r != 255) wallQuadCount++;
-                if (y == 0 || mapPixels[(y - 1) * mapWidth + x].r != 255) wallQuadCount++;
-                if (y == (mapHeight - 1) || mapPixels[(y + 1) * mapWidth + x].r != 255) wallQuadCount++;
+                Color right = mapPixels[y * mapWidth + (x + 1)];
+                if (current.r != right.r || current.g != right.g || current.b != right.b) 
+                {
+                    // SKIP inner walls: Only keep the boundary if one side is the outer void/background 
+                    // (Assuming black {0,0,0} or specific color is the outer bounds, adjust if needed)
+                    bool isOuterBoundary = (current.r == 0 && current.g == 0 && current.b == 0) || 
+                                           (right.r == 0 && right.g == 0 && right.b == 0);
+
+                    if (isOuterBoundary && !(current.b == 255 || right.b == 255)) 
+                    {
+                        wallQuadCount++; 
+                    }
+                }
+            }
+            
+            // Check Bottom neighbor (Horizontal wall)
+            if (y < mapHeight - 1)
+            {
+                Color bottom = mapPixels[(y + 1) * mapWidth + x];
+                if (current.r != bottom.r || current.g != bottom.g || current.b != bottom.b)
+                {
+                    bool isOuterBoundary = (current.r == 0 && current.g == 0 && current.b == 0) || 
+                                           (bottom.r == 0 && bottom.g == 0 && bottom.b == 0);
+
+                    if (isOuterBoundary && !(current.b == 255 || bottom.b == 255))
+                    {
+                        wallQuadCount++;
+                    }
+                }
             }
         }
     }
@@ -312,83 +439,72 @@ int main(void)
     mesh.normals = (float *)MemAlloc(vertexCount * 3 * sizeof(float));
     mesh.indices = (unsigned short *)MemAlloc(triangleCount * 3 * sizeof(unsigned short));
 
-    int vIdx = 0;
-    int tIdx = 0;
-    int nIdx = 0;
-    int iIdx = 0;
-    int vertCounter = 0;
-
-    #define ADD_VERTEX(vx, vy, vz, tx, ty, nx, ny, nz) \
-        mesh.vertices[vIdx++] = (vx); mesh.vertices[vIdx++] = (vy); mesh.vertices[vIdx++] = (vz); \
-        mesh.texcoords[tIdx++] = (tx); mesh.texcoords[tIdx++] = (ty); \
-        mesh.normals[nIdx++] = (nx); mesh.normals[nIdx++] = (ny); mesh.normals[nIdx++] = (nz);
-
-    #define ADD_INDICES() \
-        mesh.indices[iIdx++] = vertCounter;     mesh.indices[iIdx++] = vertCounter + 1; mesh.indices[iIdx++] = vertCounter + 2; \
-        mesh.indices[iIdx++] = vertCounter + 2; mesh.indices[iIdx++] = vertCounter + 3; mesh.indices[iIdx++] = vertCounter; \
-        vertCounter += 4;
-
-    // 3. Build the walls procedurally
+    int vIdx = 0, tIdx = 0, nIdx = 0, iIdx = 0, vertCounter = 0;
     float wallHeight = 1.0f;
-	float yaw = 0.0f;
 
-	float moveSpeed = 3.0f;
-	float mouseSensitivity = 2.5f;
-
+    // 2. Pass 2: Build the paper-thin planes only for outer perimeter lines
     for (int y = 0; y < mapHeight; y++)
     {
         for (int x = 0; x < mapWidth; x++)
         {
-            if (mapPixels[y * mapWidth + x].r == 255)
-            {
-                float xLeft   = (float)x;
-                float xRight  = (float)x + 1.0f;
-                float zTop    = (float)y;
-                float zBottom = (float)y + 1.0f;
+            Color current = mapPixels[y * mapWidth + x];
+            
+            float xLeft   = (float)x;
+            float xRight  = (float)x + 1.0f;
+            float zTop    = (float)y;
+            float zBottom = (float)y + 1.0f;
 
-                // WEST FACE (Facing Left: -1, 0, 0)
-                if (x == 0 || mapPixels[y * mapWidth + (x - 1)].r != 255)
+            // Right neighbor boundary (Draws a Vertical plane on the X-axis)
+            if (x < mapWidth - 1)
+            {
+                Color right = mapPixels[y * mapWidth + (x + 1)];
+                if ((current.r != right.r || current.g != right.g || current.b != right.b) && !(current.b == 255 || right.b == 255))
                 {
-                    ADD_VERTEX(xLeft, 0.0f,       zBottom, 0.0f, 1.0f, -1.0f, 0.0f, 0.0f);
-                    ADD_VERTEX(xLeft, wallHeight, zBottom, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f);
-                    ADD_VERTEX(xLeft, wallHeight, zTop,    1.0f, 0.0f, -1.0f, 0.0f, 0.0f);
-                    ADD_VERTEX(xLeft, 0.0f,       zTop,    1.0f, 1.0f, -1.0f, 0.0f, 0.0f);
-                    ADD_INDICES();
+                    bool isOuterBoundary = (current.r == 0 && current.g == 0 && current.b == 0) || 
+                                           (right.r == 0 && right.g == 0 && right.b == 0);
+
+                    if (isOuterBoundary)
+                    {
+                        // Sits perfectly on the line between X and X+1
+                        ADD_VERTEX(xRight, 0.0f,       zBottom, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f);
+                        ADD_VERTEX(xRight, wallHeight, zBottom, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
+                        ADD_VERTEX(xRight, wallHeight, zTop,    1.0f, 0.0f, 1.0f, 0.0f, 0.0f);
+                        ADD_VERTEX(xRight, 0.0f,       zTop,    1.0f, 1.0f, 1.0f, 0.0f, 0.0f);
+                        ADD_INDICES();
+                    }
                 }
-                // EAST FACE (Facing Right: 1, 0, 0)
-                if (x == (mapWidth - 1) || mapPixels[y * mapWidth + (x + 1)].r != 255)
+            }
+
+            // Bottom neighbor boundary (Draws a Horizontal plane on the Z-axis)
+            if (y < mapHeight - 1)
+            {
+                Color bottom = mapPixels[(y + 1) * mapWidth + x];
+                if ((current.r != bottom.r || current.g != bottom.g || current.b != bottom.b) && !(current.b == 255 || bottom.b == 255))
                 {
-                    ADD_VERTEX(xRight, 0.0f,       zTop,    0.0f, 1.0f, 1.0f, 0.0f, 0.0f);
-                    ADD_VERTEX(xRight, wallHeight, zTop,    0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
-                    ADD_VERTEX(xRight, wallHeight, zBottom, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f);
-                    ADD_VERTEX(xRight, 0.0f,       zBottom, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f);
-                    ADD_INDICES();
-                }
-                // NORTH FACE (Facing Up/Forward: 0, 0, -1)
-                if (y == 0 || mapPixels[(y - 1) * mapWidth + x].r != 255)
-                {
-                    ADD_VERTEX(xRight, 0.0f,       zTop, 0.0f, 1.0f, 0.0f, 0.0f, -1.0f);
-                    ADD_VERTEX(xRight, wallHeight, zTop, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f);
-                    ADD_VERTEX(xLeft,  wallHeight, zTop, 1.0f, 0.0f, 0.0f, 0.0f, -1.0f);
-                    ADD_VERTEX(xLeft,  0.0f,       zTop, 1.0f, 1.0f, 0.0f, 0.0f, -1.0f);
-                    ADD_INDICES();
-                }
-                // SOUTH FACE (Facing Down/Backward: 0, 0, 1)
-                if (y == (mapHeight - 1) || mapPixels[(y + 1) * mapWidth + x].r != 255)
-                {
-                    ADD_VERTEX(xLeft,  0.0f,       zBottom, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f);
-                    ADD_VERTEX(xLeft,  wallHeight, zBottom, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
-                    ADD_VERTEX(xRight, wallHeight, zBottom, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f);
-                    ADD_VERTEX(xRight, 0.0f,       zBottom, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f);
-                    ADD_INDICES();
+                    bool isOuterBoundary = (current.r == 0 && current.g == 0 && current.b == 0) || 
+                                           (bottom.r == 0 && bottom.g == 0 && bottom.b == 0);
+
+                    if (isOuterBoundary)
+                    {
+                        // Sits perfectly on the line between Y and Y+1
+                        ADD_VERTEX(xRight, 0.0f,       zBottom, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f);
+                        ADD_VERTEX(xRight, wallHeight, zBottom, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+                        ADD_VERTEX(xLeft,  wallHeight, zBottom, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+                        ADD_VERTEX(xLeft,  0.0f,       zBottom, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f);
+                        ADD_INDICES();
+                    }
                 }
             }
         }
     }
 
-    // 4. Send the new wall mesh buffers over to the GPU
     UploadMesh(&mesh, false);
     Model WallModel = LoadModelFromMesh(mesh);
+
+	float yaw = 0.0f;
+
+	float moveSpeed = 3.0f;
+	float mouseSensitivity = 2.5f;
 
 	// Load your custom distinct wall textures
     Texture2D textureWall = LoadTexture("/dev_hdd0/game/BALDI4PS3/USRDIR/data/wall.png");
@@ -688,7 +804,8 @@ int main(void)
 					DrawText("What's new?\n"
 							"* Fixed Back view behaviour\n"
 							"* Changed music\n"
-							"+ Cirno now kills you", 240, 440, 40, BLACK);
+							"+ Cirno now kills you\n"
+							"+ Classrooms (Preview)", 240, 440, 40, BLACK);
 					break;
 				}
 				default: break;
@@ -702,34 +819,17 @@ int main(void)
     return 0;
 }
 
-static bool CheckClassroomCollision(Vector2 pos, float radius, Vector3 mapPosition)
-{
-    for (int i = 0; i < CLASSROOM_COUNT; i++)
-    {
-        Classroom *room = &classrooms[i];
-        float door = mapPosition.x + room->doorTile;
-        float doorZ = mapPosition.z + ((room->doorSide == DOOR_NORTH) ? room->top : room->bottom);
-
-        if (!room->doorOpen &&
-            CheckCollisionCircleRec(pos, radius, (Rectangle){ door, doorZ - 0.05f, 1.0f, 0.10f }))
-        {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 static int FindNearbyClassroomDoor(Vector3 playerPosition, Vector3 mapPosition)
 {
     int nearest = -1;
     float nearestDistanceSq = 1.25f * 1.25f;
 
-    for (int i = 0; i < CLASSROOM_COUNT; i++)
+    for (int i = 0; i < classroomCount; i++)
     {
         Classroom *room = &classrooms[i];
-        float doorX = mapPosition.x + room->doorTile + 0.5f;
-        float doorZ = mapPosition.z + ((room->doorSide == DOOR_NORTH) ? room->top : room->bottom);
+        float doorX = mapPosition.x + room->doorTileX + 0.5f;
+        float doorZ = mapPosition.z + room->doorTileY + 0.5f;
+        
         float dx = playerPosition.x - doorX;
         float dz = playerPosition.z - doorZ;
         float distanceSq = dx * dx + dz * dz;
@@ -746,7 +846,7 @@ static int FindNearbyClassroomDoor(Vector3 playerPosition, Vector3 mapPosition)
 
 static void OpenClassroomDoor(int doorIndex)
 {
-    if (doorIndex < 0 || doorIndex >= CLASSROOM_COUNT) return;
+    if (doorIndex < 0 || doorIndex >= classroomCount) return;
 
     classrooms[doorIndex].doorOpen = true;
     classrooms[doorIndex].openTimer = 3.0f;
@@ -754,7 +854,7 @@ static void OpenClassroomDoor(int doorIndex)
 
 static void ResetClassroomDoors(void)
 {
-    for (int i = 0; i < CLASSROOM_COUNT; i++)
+    for (int i = 0; i < classroomCount; i++)
     {
         classrooms[i].doorOpen = false;
         classrooms[i].openTimer = 0.0f;
@@ -763,7 +863,7 @@ static void ResetClassroomDoors(void)
 
 static void UpdateClassroomDoors(float dt, Vector3 playerPosition, Vector3 cirnoPosition, Vector3 mapPosition)
 {
-    for (int i = 0; i < CLASSROOM_COUNT; i++)
+    for (int i = 0; i < classroomCount; i++)
     {
         Classroom *room = &classrooms[i];
         if (!room->doorOpen) continue;
@@ -771,8 +871,9 @@ static void UpdateClassroomDoors(float dt, Vector3 playerPosition, Vector3 cirno
         room->openTimer -= dt;
         if (room->openTimer > 0.0f) continue;
 
-        float doorX = mapPosition.x + room->doorTile + 0.5f;
-        float doorZ = mapPosition.z + ((room->doorSide == DOOR_NORTH) ? room->top : room->bottom);
+        float doorX = mapPosition.x + room->doorTileX + 0.5f;
+        float doorZ = mapPosition.z + room->doorTileY + 0.5f;
+        
         float playerX = playerPosition.x - doorX;
         float playerZ = playerPosition.z - doorZ;
         float cirnoX = cirnoPosition.x - doorX;
@@ -784,30 +885,94 @@ static void UpdateClassroomDoors(float dt, Vector3 playerPosition, Vector3 cirno
         {
             room->openTimer = 0.10f;
         }
-        else room->doorOpen = false;
+        else 
+        {
+            room->doorOpen = false;
+        }
     }
+}
+
+static bool CheckClassroomCollision(Vector2 pos, float radius, Vector3 mapPosition)
+{
+    for (int i = 0; i < classroomCount; i++)
+    {
+        Classroom *room = &classrooms[i];
+        
+        float doorX = mapPosition.x + room->doorTileX;
+        float doorZ = mapPosition.z + room->doorTileY;
+
+        Rectangle doorRec;
+        if (room->doorSide == DOOR_NORTH)
+        {
+            doorRec = (Rectangle){ doorX, doorZ, 1.0f, 0.05f };
+        }
+        else if (room->doorSide == DOOR_SOUTH)
+        {
+            doorRec = (Rectangle){ doorX, doorZ + 0.95f, 1.0f, 0.05f };
+        }
+        else if (room->doorSide == DOOR_WEST)
+        {
+            doorRec = (Rectangle){ doorX, doorZ, 0.05f, 1.0f };
+        }
+        else 
+        {
+            doorRec = (Rectangle){ doorX + 0.95f, doorZ, 0.05f, 1.0f };
+        }
+
+        if (!room->doorOpen && CheckCollisionCircleRec(pos, radius, doorRec))
+        {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 static void DrawClassrooms(Vector3 mapPosition, Model doorModel, Model classroomFloorModel)
 {
-    for (int i = 0; i < CLASSROOM_COUNT; i++)
+    for (int i = 0; i < classroomCount; i++)
     {
         Classroom *room = &classrooms[i];
-        float doorX = mapPosition.x + room->doorTile + 0.5f;
-        float doorZ = mapPosition.z + ((room->doorSide == DOOR_NORTH) ? room->top : room->bottom);
+        
+        float tileX = mapPosition.x + room->doorTileX;
+        float tileZ = mapPosition.z + room->doorTileY;
+        
+        float doorX = tileX;
+        float doorZ = tileZ;
+        float rotationAngle = 0.0f;
 
-        DrawModel(classroomFloorModel,
-            (Vector3){ mapPosition.x + (room->left + room->right) * 0.5f, 0.01f,
-                       mapPosition.z + (room->top + room->bottom) * 0.5f },
-            1.0f, WHITE);
+        if (room->doorSide == DOOR_SOUTH) 
+        {
+            doorX = tileX + 0.5f;
+            doorZ = tileZ + 1.0f;
+            rotationAngle = 0.0f;
+        }
+        else if (room->doorSide == DOOR_NORTH)
+        {
+            doorX = tileX + 0.5f;
+            doorZ = tileZ + 0.0f;
+            rotationAngle = 180.0f;
+        }
+        else if (room->doorSide == DOOR_EAST)
+        {
+            doorX = tileX + 1.0f;
+            doorZ = tileZ + 0.5f;
+            rotationAngle = 90.0f;
+        }
+        else if (room->doorSide == DOOR_WEST)
+        {
+            doorX = tileX + 0.0f;
+            doorZ = tileZ + 0.5f;
+            rotationAngle = -90.0f;
+        }
 
         if (!room->doorOpen)
         {
-            DrawModel(doorModel, (Vector3){ doorX, 0.0f, doorZ }, 1.0f, WHITE);
+            DrawModelEx(doorModel, (Vector3){ doorX, 0.0f, doorZ }, (Vector3){ 0, 1, 0 }, rotationAngle, (Vector3){ 1, 1, 1 }, WHITE);
         }
         else
         {
-            DrawModel(doorModel, (Vector3){ doorX + 0.55f, 0.0f, doorZ }, 0.10f, WHITE);
+            DrawModelEx(doorModel, (Vector3){ doorX, -2.0f, doorZ }, (Vector3){ 0, 1, 0 }, rotationAngle, (Vector3){ 1, 1, 1 }, WHITE);
         }
     }
 }
