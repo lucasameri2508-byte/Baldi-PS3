@@ -1,4 +1,20 @@
-char version[] = "ALPHA 0.0.1";
+/*
+
+welcome to the source code.
+eh.
+i dont care anymore.
+im lowkey tired of developing this shit.
+i literally lost any last motivation doing it.
+please play my other projects. you wouldnt regret it.
+thanks for understanding.
+
+its now hidden from acidps3 store (hidden, but not removed.)
+
+acidnt3.1
+
+*/
+
+char version[] = "ALPHA 0.0.2";
 
 #include "raylib.h"
 #include "raymath.h"
@@ -19,12 +35,6 @@ char version[] = "ALPHA 0.0.1";
 #include "baldi_intro_ogg_bin.h"
 
 typedef enum GameScreen { TITLE = 0, GAME } GameScreen;
-
-typedef struct
-{
-    short x;
-    short y;
-} BFSNode;
 
 typedef struct
 {
@@ -66,189 +76,164 @@ void PlaySFX(SoundEffect *sfx)
         sfx->freq, 0, sfx->pcm, sfx->pcm_size, 255, 255, NULL);
 }
 
-#define MAX_MAP_W 256
-#define MAX_MAP_H 256
-#define MAX_QUEUE (MAX_MAP_W*MAX_MAP_H)
+#include "mapgrid.h"
 
-bool visited[MAX_MAP_H][MAX_MAP_W];
+static inline bool IsRoomFloor(Color c) { return c.r == 0 && c.g == 255 && c.b == 0; }
 
-short parentX[MAX_MAP_H][MAX_MAP_W];
-short parentY[MAX_MAP_H][MAX_MAP_W];
+static bool CheckClassroomCollision(Vector2 pos, float radius, Vector3 mapPosition);
+static int FindNearbyClassroomDoor(Vector3 playerPosition, Vector3 mapPosition);
+static void OpenClassroomDoor(int doorIndex);
+static void ResetClassroomDoors(void);
+static void UpdateClassroomDoors(float dt, Vector3 playerPosition, Vector3 cirnoPosition, Vector3 mapPosition);
+static void DrawClassrooms(Vector3 mapPosition, Model doorModel);
 
-BFSNode queue[MAX_QUEUE];
-
-bool CheckWallCollision(Vector2 pos, float radius, Color *mapPixels, int mapWidth, int mapHeight, Vector3 mapPosition)
+/* Lets the grid code treat closed classroom doors as walls. */
+static bool ClassroomBlockedCb(Vector2 pos, float radius, void *user)
 {
-    int cellX = (int)(pos.x - mapPosition.x);
-    int cellY = (int)(pos.y - mapPosition.z);
+    return CheckClassroomCollision(pos, radius, *(Vector3 *)user);
+}
 
-    if (cellX < 0 || cellX >= mapWidth || cellY < 0 || cellY >= mapHeight) return true;
+/* ---------------------------------------------------------------- mesh building */
 
-    for (int y = cellY - 1; y <= cellY + 1; y++)
+typedef struct
+{
+    Mesh mesh;
+    int quads;
+    int maxQuads;
+} MeshBuilder;
+
+static void MB_Begin(MeshBuilder *mb, int maxQuads)
+{
+    memset(mb, 0, sizeof(*mb));
+    if (maxQuads < 1) maxQuads = 1;
+    if (maxQuads * 4 > 65535) maxQuads = 65535 / 4;   /* unsigned short indices */
+    mb->maxQuads = maxQuads;
+    mb->mesh.vertices  = (float *)MemAlloc(maxQuads * 4 * 3 * sizeof(float));
+    mb->mesh.texcoords = (float *)MemAlloc(maxQuads * 4 * 2 * sizeof(float));
+    mb->mesh.normals   = (float *)MemAlloc(maxQuads * 4 * 3 * sizeof(float));
+    mb->mesh.indices   = (unsigned short *)MemAlloc(maxQuads * 6 * sizeof(unsigned short));
+}
+
+/* a = bottom-left, b = top-left, c = top-right, d = bottom-right (texture 0..1 across the quad) */
+static void MB_Quad(MeshBuilder *mb, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 n)
+{
+    if (mb->quads >= mb->maxQuads) return;
+
+    Vector3 v[4]  = { a, b, c, d };
+    float uv[8]   = { 0, 1,  0, 0,  1, 0,  1, 1 };
+    int base      = mb->quads * 4;
+
+    for (int i = 0; i < 4; i++)
     {
-        for (int x = cellX - 1; x <= cellX + 1; x++)
+        mb->mesh.vertices[(base + i) * 3 + 0] = v[i].x;
+        mb->mesh.vertices[(base + i) * 3 + 1] = v[i].y;
+        mb->mesh.vertices[(base + i) * 3 + 2] = v[i].z;
+        mb->mesh.normals[(base + i) * 3 + 0]  = n.x;
+        mb->mesh.normals[(base + i) * 3 + 1]  = n.y;
+        mb->mesh.normals[(base + i) * 3 + 2]  = n.z;
+        mb->mesh.texcoords[(base + i) * 2 + 0] = uv[i * 2 + 0];
+        mb->mesh.texcoords[(base + i) * 2 + 1] = uv[i * 2 + 1];
+    }
+
+    int ii = mb->quads * 6;
+    mb->mesh.indices[ii + 0] = (unsigned short)(base + 0);
+    mb->mesh.indices[ii + 1] = (unsigned short)(base + 1);
+    mb->mesh.indices[ii + 2] = (unsigned short)(base + 2);
+    mb->mesh.indices[ii + 3] = (unsigned short)(base + 2);
+    mb->mesh.indices[ii + 4] = (unsigned short)(base + 3);
+    mb->mesh.indices[ii + 5] = (unsigned short)(base + 0);
+    mb->quads++;
+}
+
+static Mesh MB_Finish(MeshBuilder *mb)
+{
+    mb->mesh.vertexCount   = mb->quads * 4;
+    mb->mesh.triangleCount = mb->quads * 2;
+    UploadMesh(&mb->mesh, false);
+    return mb->mesh;
+}
+
+static bool FacesFirst(TileKind a, TileKind b, const Color *px, int w, int h, int ax, int ay, int bx, int by)
+{
+    /* which side of a wall panel the normal points to: the open side / the hallway side */
+    if (a == TILE_SOLID) return false;
+    if (b == TILE_SOLID) return true;
+	if (a == TILE_ROOM && b == TILE_ROOM) return !TileIsSolid(px, w, h, ax, ay);
+    return a == TILE_HALL;
+}
+
+/*
+ * Thin double-sided wall panels, like the real game: one flat quad on every tile edge that
+ * EdgeIsWall() says is a wall (hall <-> classroom except at the door, and anything next to the
+ * outer wall). Classroom walls are NOT blocks any more - the red tiles are just room floor.
+ */
+static Mesh BuildWallMesh(const Color *px, int w, int h, float wallH)
+{
+    MeshBuilder mb;
+    MB_Begin(&mb, (w - 1) * h + w * (h - 1));
+
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
         {
-            if (x < 0 || x >= mapWidth || y < 0 || y >= mapHeight) continue;
+            TileKind k = TileKindAt(px, w, h, x, y);
 
-            Color current = mapPixels[y * mapWidth + x];
-
-            // IGNORE doors (blue pixels) so players can walk through them
-            if (current.b == 255) continue;
-
-            float left   = mapPosition.x + (float)x;
-            float right  = left + 1.0f;
-            float top    = mapPosition.z + (float)y;
-            float bottom = top + 1.0f;
-
-            // West Boundary Wall
-            if (x > 0)
+            if (x < w - 1)
             {
-                Color leftNeighbor = mapPixels[y * mapWidth + (x - 1)];
-                if (leftNeighbor.b != 255)
+                TileKind r = TileKindAt(px, w, h, x + 1, y);
+                if (EdgeIsWall(k, r))
                 {
-                    bool isOuter = (current.r == 0 && current.g == 0 && current.b == 0) || 
-                                   (leftNeighbor.r == 0 && leftNeighbor.g == 0 && leftNeighbor.b == 0);
-                                   
-                    if (isOuter && (current.r != leftNeighbor.r || current.g != leftNeighbor.g || current.b != leftNeighbor.b))
-                    {
-                        if (CheckCollisionCircleRec(pos, radius, (Rectangle){ left - 0.02f, top, 0.04f, 1.0f }))
-                            return true;
-                    }
+                    float X = (float)x + 1.0f, zT = (float)y, zB = (float)y + 1.0f;
+                    Vector3 n = { FacesFirst(k, r, px, w, h, x, y, x + 1, y) ? -1.0f : 1.0f, 0.0f, 0.0f };
+                    MB_Quad(&mb, (Vector3){X, 0, zB}, (Vector3){X, wallH, zB},
+                                 (Vector3){X, wallH, zT}, (Vector3){X, 0, zT}, n);
                 }
             }
 
-            // East Boundary Wall
-            if (x < mapWidth - 1)
+            if (y < h - 1)
             {
-                Color rightNeighbor = mapPixels[y * mapWidth + (x + 1)];
-                if (rightNeighbor.b != 255)
+                TileKind bot = TileKindAt(px, w, h, x, y + 1);
+                if (EdgeIsWall(k, bot))
                 {
-                    bool isOuter = (current.r == 0 && current.g == 0 && current.b == 0) || 
-                                   (rightNeighbor.r == 0 && rightNeighbor.g == 0 && rightNeighbor.b == 0);
-
-                    if (isOuter && (current.r != rightNeighbor.r || current.g != rightNeighbor.g || current.b != rightNeighbor.b))
-                    {
-                        if (CheckCollisionCircleRec(pos, radius, (Rectangle){ right - 0.02f, top, 0.04f, 1.0f }))
-                            return true;
-                    }
-                }
-            }
-
-            // North Boundary Wall
-            if (y > 0)
-            {
-                Color topNeighbor = mapPixels[(y - 1) * mapWidth + x];
-                if (topNeighbor.b != 255)
-                {
-                    bool isOuter = (current.r == 0 && current.g == 0 && current.b == 0) || 
-                                   (topNeighbor.r == 0 && topNeighbor.g == 0 && topNeighbor.b == 0);
-
-                    if (isOuter && (current.r != topNeighbor.r || current.g != topNeighbor.g || current.b != topNeighbor.b))
-                    {
-                        if (CheckCollisionCircleRec(pos, radius, (Rectangle){ left, top - 0.02f, 1.0f, 0.04f }))
-                            return true;
-                    }
-                }
-            }
-
-            // South Boundary Wall
-            if (y < mapHeight - 1)
-            {
-                Color bottomNeighbor = mapPixels[(y + 1) * mapWidth + x];
-                if (bottomNeighbor.b != 255)
-                {
-                    bool isOuter = (current.r == 0 && current.g == 0 && current.b == 0) || 
-                                   (bottomNeighbor.r == 0 && bottomNeighbor.g == 0 && bottomNeighbor.b == 0);
-
-                    if (isOuter && (current.r != bottomNeighbor.r || current.g != bottomNeighbor.g || current.b != bottomNeighbor.b))
-                    {
-                        if (CheckCollisionCircleRec(pos, radius, (Rectangle){ left, bottom - 0.02f, 1.0f, 0.04f }))
-                            return true;
-                    }
+                    float Z = (float)y + 1.0f, xL = (float)x, xR = (float)x + 1.0f;
+                    Vector3 n = { 0.0f, 0.0f, FacesFirst(k, bot, px, w, h, x, y, x, y + 1) ? -1.0f : 1.0f };
+                    MB_Quad(&mb, (Vector3){xR, 0, Z}, (Vector3){xR, wallH, Z},
+                                 (Vector3){xL, wallH, Z}, (Vector3){xL, 0, Z}, n);
                 }
             }
         }
     }
-
-    return false;
+    return MB_Finish(&mb);
 }
 
-bool FindPath(Color *mapPixels, int mapWidth, int mapHeight, int startX, int startY, int goalX, int goalY)
+typedef enum { TILES_HALL, TILES_ROOM, TILES_ALL_WALKABLE } TileSet;
+
+/* One quad per tile, texture repeats once per tile. Room set = classroom floor + door tile. */
+static Mesh BuildFloorMesh(const Color *px, int w, int h, TileSet set, float y, float normalY)
 {
-    memset(visited,0,sizeof(visited));
+    MeshBuilder mb;
+    MB_Begin(&mb, w * h);
 
-    int head = 0;
-    int tail = 0;
-
-    queue[tail++] = (BFSNode){startX,startY};
-
-    visited[startY][startX] = true;
-    parentX[startY][startX] = startX;
-    parentY[startY][startX] = startY;
-
-    const int dx[8] = { 1,-1,0,0, 1, 1,-1,-1 };
-	const int dy[8] = { 0,0,1,-1, 1,-1, 1,-1 };
-
-    while(head<tail)
+    for (int ty = 0; ty < h; ty++)
     {
-        BFSNode cur = queue[head++];
-
-        if(cur.x==goalX && cur.y==goalY) return true;
-
-        for(int i=0;i<8;i++)
+        for (int tx = 0; tx < w; tx++)
         {
-            int nx = cur.x + dx[i];
-            int ny = cur.y + dy[i];
+            TileKind k = TileKindAt(px, w, h, tx, ty);
+            if (k == TILE_SOLID) continue;
 
-            if(nx<0 || ny<0 || nx>=mapWidth || ny>=mapHeight) continue;
-			if (dx[i] != 0 && dy[i] != 0)
-			{
-				// both side tiles must be empty
-				if (mapPixels[cur.y * mapWidth + nx].r == 255) continue;
-				if (mapPixels[ny * mapWidth + cur.x].r == 255) continue;
-			}
-            if(visited[ny][nx]) continue;
-            if(mapPixels[ny*mapWidth+nx].r==255) continue;
-			
-            visited[ny][nx]=true;
-            parentX[ny][nx]=cur.x;
-            parentY[ny][nx]=cur.y;
+            bool room = (k == TILE_ROOM || k == TILE_DOOR);
+            if (set == TILES_HALL && room) continue;
+            if (set == TILES_ROOM && !room) continue;
 
-            queue[tail++] = (BFSNode){nx,ny};
+            float x0 = (float)tx, x1 = (float)tx + 1.0f, z0 = (float)ty, z1 = (float)ty + 1.0f;
+            MB_Quad(&mb, (Vector3){x0, y, z1}, (Vector3){x0, y, z0}, (Vector3){x1, y, z0}, (Vector3){x1, y, z1}, (Vector3){0.0f, normalY, 0.0f});
         }
     }
-
-    return false;
+    return MB_Finish(&mb);
 }
 
-void GetNextTile(int startX, int startY, int goalX, int goalY, int *nextX, int *nextY)
-{
-    int x = goalX;
-    int y = goalY;
-
-    while (1)
-    {
-        int px = parentX[y][x];
-        int py = parentY[y][x];
-
-        if (px == startX && py == startY)
-        {
-            *nextX = x;
-            *nextY = y;
-            return;
-        }
-
-        if (px == x && py == y)
-        {
-            *nextX = startX;
-            *nextY = startY;
-            return;
-        }
-
-        x = px;
-        y = py;
-    }
-}
+#define CIRNO_RADIUS      0.15f
+#define CIRNO_CATCH_DIST  0.40f
 
 void Initialize()
 {
@@ -318,15 +303,15 @@ void LoadClassroomsFromBitmap(Color *mapPixels, int mapWidth, int mapHeight)
                 room.openTimer = 0.0f;
 
                 // Determine door orientation based on neighboring wall/floor tiles
-                if (y > 0 && mapPixels[(y - 1) * mapWidth + x].g == 255)
+                if (y > 0 && IsRoomFloor(mapPixels[(y - 1) * mapWidth + x]))
                 {
                     room.doorSide = DOOR_SOUTH; // Room is north of the door
                 }
-                else if (y < mapHeight - 1 && mapPixels[(y + 1) * mapWidth + x].g == 255)
+                else if (y < mapHeight - 1 && IsRoomFloor(mapPixels[(y + 1) * mapWidth + x]))
                 {
                     room.doorSide = DOOR_NORTH; // Room is south of the door
                 }
-                else if (x > 0 && mapPixels[y * mapWidth + (x - 1)].g == 255)
+                else if (x > 0 && IsRoomFloor(mapPixels[y * mapWidth + (x - 1)]))
                 {
                     room.doorSide = DOOR_EAST;  // Room is west of the door
                 }
@@ -341,477 +326,257 @@ void LoadClassroomsFromBitmap(Color *mapPixels, int mapWidth, int mapHeight)
     }
 }
 
-static bool CheckClassroomCollision(Vector2 pos, float radius, Vector3 mapPosition);
-static int FindNearbyClassroomDoor(Vector3 playerPosition, Vector3 mapPosition);
-static void OpenClassroomDoor(int doorIndex);
-static void ResetClassroomDoors(void);
-static void UpdateClassroomDoors(float dt, Vector3 playerPosition, Vector3 cirnoPosition, Vector3 mapPosition);
-static void DrawClassrooms(Vector3 mapPosition, Model doorModel, Model classroomFloorModel);
-
 int main(void)
 {
     const int screenWidth = 1280;
     const int screenHeight = 720;
-	
-	Initialize();
-    InitWindow(screenWidth, screenHeight, "Baldi's Basics for PS3 by AcidNT3.1");
-	init_sfx();
+
+    Initialize();
+    InitWindow(screenWidth, screenHeight, "man fuck this shit.");
+    init_sfx();
 
     Camera camera = { 0 };
-    camera.position = (Vector3){ 0.2f, 0.4f, 0.4f };
-    camera.target = (Vector3){ 0.185f, 0.4f, 0.0f };
+    camera.position = (Vector3){ -32.0f + 30.5f, 0.5f, -28.0f + 20.5f };
+    camera.target = (Vector3){ 0.185f, 0.5f, 0.0f };
     camera.up = (Vector3){ 0.0f, 1.0f, 0.0f };
     camera.fovy = 90.0f;
     camera.projection = CAMERA_PERSPECTIVE;
 
     Image imMap = LoadImage("/dev_hdd0/game/BALDI4PS3/USRDIR/data/map.png");
     Color *mapPixels = LoadImageColors(imMap);
-    
+
     int mapWidth = imMap.width;
     int mapHeight = imMap.height;
-	LoadClassroomsFromBitmap(mapPixels, mapWidth, mapHeight);
-	
-	Vector3 cirnoPos = { 6.7f, 0.0f, 6.7f };
-	float cirnoSpeed = 2.9f;
-	
-    #define ADD_VERTEX(vx, vy, vz, tx, ty, nx, ny, nz) \
-        mesh.vertices[vIdx++] = (vx); mesh.vertices[vIdx++] = (vy); mesh.vertices[vIdx++] = (vz); \
-        mesh.texcoords[tIdx++] = (tx); mesh.texcoords[tIdx++] = (ty); \
-        mesh.normals[nIdx++] = (nx); mesh.normals[nIdx++] = (ny); mesh.normals[nIdx++] = (nz);
+    LoadClassroomsFromBitmap(mapPixels, mapWidth, mapHeight);
 
-    #define ADD_INDICES() \
-        mesh.indices[iIdx++] = vertCounter;     mesh.indices[iIdx++] = vertCounter + 1; mesh.indices[iIdx++] = vertCounter + 2; \
-        mesh.indices[iIdx++] = vertCounter + 2; mesh.indices[iIdx++] = vertCounter + 3; mesh.indices[iIdx++] = vertCounter; \
-        vertCounter += 4;
+    const Vector3 cirnoStart = { -32.0f + 30.5f, 0.0f, -28.0f + 6.5f };
+    Chaser cirno;
+    ChaserReset(&cirno, cirnoStart);
+    float cirnoSpeed = 2.9f;
 
-    // 1. Pass 1: Count boundaries, ignoring internal room partitions
-    int wallQuadCount = 0;
-    for (int y = 0; y < mapHeight; y++)
-    {
-        for (int x = 0; x < mapWidth; x++)
-        {
-            Color current = mapPixels[y * mapWidth + x];
-            
-            // Check Right neighbor (Vertical wall)
-            if (x < mapWidth - 1)
-            {
-                Color right = mapPixels[y * mapWidth + (x + 1)];
-                if (current.r != right.r || current.g != right.g || current.b != right.b) 
-                {
-                    // SKIP inner walls: Only keep the boundary if one side is the outer void/background 
-                    // (Assuming black {0,0,0} or specific color is the outer bounds, adjust if needed)
-                    bool isOuterBoundary = (current.r == 0 && current.g == 0 && current.b == 0) || 
-                                           (right.r == 0 && right.g == 0 && right.b == 0);
-
-                    if (isOuterBoundary && !(current.b == 255 || right.b == 255)) 
-                    {
-                        wallQuadCount++; 
-                    }
-                }
-            }
-            
-            // Check Bottom neighbor (Horizontal wall)
-            if (y < mapHeight - 1)
-            {
-                Color bottom = mapPixels[(y + 1) * mapWidth + x];
-                if (current.r != bottom.r || current.g != bottom.g || current.b != bottom.b)
-                {
-                    bool isOuterBoundary = (current.r == 0 && current.g == 0 && current.b == 0) || 
-                                           (bottom.r == 0 && bottom.g == 0 && bottom.b == 0);
-
-                    if (isOuterBoundary && !(current.b == 255 || bottom.b == 255))
-                    {
-                        wallQuadCount++;
-                    }
-                }
-            }
-        }
-    }
-
-    int vertexCount = wallQuadCount * 4;
-    int triangleCount = wallQuadCount * 2;
-
-    Mesh mesh = { 0 };
-    mesh.vertexCount = vertexCount;
-    mesh.triangleCount = triangleCount;
-    mesh.vertices = (float *)MemAlloc(vertexCount * 3 * sizeof(float));
-    mesh.texcoords = (float *)MemAlloc(vertexCount * 2 * sizeof(float));
-    mesh.normals = (float *)MemAlloc(vertexCount * 3 * sizeof(float));
-    mesh.indices = (unsigned short *)MemAlloc(triangleCount * 3 * sizeof(unsigned short));
-
-    int vIdx = 0, tIdx = 0, nIdx = 0, iIdx = 0, vertCounter = 0;
     float wallHeight = 1.0f;
+    Vector3 mapPosition = { -32.0f, 0.0f, -28.0f };
 
-    // 2. Pass 2: Build the paper-thin planes only for outer perimeter lines
-    for (int y = 0; y < mapHeight; y++)
-    {
-        for (int x = 0; x < mapWidth; x++)
-        {
-            Color current = mapPixels[y * mapWidth + x];
-            
-            float xLeft   = (float)x;
-            float xRight  = (float)x + 1.0f;
-            float zTop    = (float)y;
-            float zBottom = (float)y + 1.0f;
-
-            // Right neighbor boundary (Draws a Vertical plane on the X-axis)
-            if (x < mapWidth - 1)
-            {
-                Color right = mapPixels[y * mapWidth + (x + 1)];
-                if ((current.r != right.r || current.g != right.g || current.b != right.b) && !(current.b == 255 || right.b == 255))
-                {
-                    bool isOuterBoundary = (current.r == 0 && current.g == 0 && current.b == 0) || 
-                                           (right.r == 0 && right.g == 0 && right.b == 0);
-
-                    if (isOuterBoundary)
-                    {
-                        // Sits perfectly on the line between X and X+1
-                        ADD_VERTEX(xRight, 0.0f,       zBottom, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f);
-                        ADD_VERTEX(xRight, wallHeight, zBottom, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
-                        ADD_VERTEX(xRight, wallHeight, zTop,    1.0f, 0.0f, 1.0f, 0.0f, 0.0f);
-                        ADD_VERTEX(xRight, 0.0f,       zTop,    1.0f, 1.0f, 1.0f, 0.0f, 0.0f);
-                        ADD_INDICES();
-                    }
-                }
-            }
-
-            // Bottom neighbor boundary (Draws a Horizontal plane on the Z-axis)
-            if (y < mapHeight - 1)
-            {
-                Color bottom = mapPixels[(y + 1) * mapWidth + x];
-                if ((current.r != bottom.r || current.g != bottom.g || current.b != bottom.b) && !(current.b == 255 || bottom.b == 255))
-                {
-                    bool isOuterBoundary = (current.r == 0 && current.g == 0 && current.b == 0) || 
-                                           (bottom.r == 0 && bottom.g == 0 && bottom.b == 0);
-
-                    if (isOuterBoundary)
-                    {
-                        // Sits perfectly on the line between Y and Y+1
-                        ADD_VERTEX(xRight, 0.0f,       zBottom, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f);
-                        ADD_VERTEX(xRight, wallHeight, zBottom, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
-                        ADD_VERTEX(xLeft,  wallHeight, zBottom, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f);
-                        ADD_VERTEX(xLeft,  0.0f,       zBottom, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f);
-                        ADD_INDICES();
-                    }
-                }
-            }
-        }
-    }
-
-    UploadMesh(&mesh, false);
-    Model WallModel = LoadModelFromMesh(mesh);
-
-	float yaw = 0.0f;
-
-	float moveSpeed = 3.0f;
-	float mouseSensitivity = 2.5f;
-
-	// Load your custom distinct wall textures
+    /* Load textures */
     Texture2D textureWall = LoadTexture("/dev_hdd0/game/BALDI4PS3/USRDIR/data/wall.png");
     Texture2D textureCeiling = LoadTexture("/dev_hdd0/game/BALDI4PS3/USRDIR/data/ceiling.png");
     Texture2D textureFloor = LoadTexture("/dev_hdd0/game/BALDI4PS3/USRDIR/data/floor.png");
     Texture2D textureFloor2 = LoadTexture("/dev_hdd0/game/BALDI4PS3/USRDIR/data/floor2.png");
     Texture2D textureDoor = LoadTexture("/dev_hdd0/game/BALDI4PS3/USRDIR/data/class_door.png");
 
-    // Make sure they tile seamlessly across the grid coordinates
-    SetTextureWrap(textureWall, TEXTURE_WRAP_REPEAT);
-    SetTextureWrap(textureCeiling, TEXTURE_WRAP_REPEAT);
-    SetTextureWrap(textureFloor, TEXTURE_WRAP_REPEAT);
-    SetTextureWrap(textureFloor2, TEXTURE_WRAP_REPEAT);
-	
+    /* Walls, floors and ceiling are all built from the bitmap, in map-local coordinates
+       (drawn at mapPosition). */
+    Model WallModel = LoadModelFromMesh(BuildWallMesh(mapPixels, mapWidth, mapHeight, wallHeight));
     WallModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = textureWall;
-    
+
+    Model floorModel = LoadModelFromMesh(BuildFloorMesh(mapPixels, mapWidth, mapHeight, TILES_HALL, 0.0f, 1.0f));
+    floorModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = textureFloor;
+
+    Model classroomFloorModel = LoadModelFromMesh(BuildFloorMesh(mapPixels, mapWidth, mapHeight, TILES_ROOM, 0.0f, 1.0f));
+    classroomFloorModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = textureFloor2;
+
+    Model ceilingModel = LoadModelFromMesh(BuildFloorMesh(mapPixels, mapWidth, mapHeight, TILES_ALL_WALKABLE, wallHeight, -1.0f));
+    ceilingModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = textureCeiling;
+
     UnloadImage(imMap);
-	
-    Vector3 mapPosition = { -16.0f, 0.0f, -8.0f };
-	
-	Model model2 = LoadModel("/dev_hdd0/game/BALDI4PS3/USRDIR/data/beta/cirno.obj");
+
+    float yaw = 0.0f;
+    float moveSpeed = 3.0f;
+    float mouseSensitivity = 2.5f;
+
+    Model model2 = LoadModel("/dev_hdd0/game/BALDI4PS3/USRDIR/data/beta/cirno.obj");
     Texture2D texture2 = LoadTexture("/dev_hdd0/game/BALDI4PS3/USRDIR/data/beta/cirno.png");
     model2.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = texture2;
 
     DisableCursor();
     SetTargetFPS(60);
-	
-	Mesh floorMesh = GenMeshPlane((float)mapWidth, (float)mapHeight, mapWidth, mapHeight);
-	for (int i = 0; i < floorMesh.vertexCount; i++)
-	{
-		floorMesh.texcoords[i*2 + 0] *= mapWidth;
-		floorMesh.texcoords[i*2 + 1] *= mapHeight;
-	}
 
-	UploadMesh(&floorMesh, false);
-	Model floorModel = LoadModelFromMesh(floorMesh);
-	
-	floorModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = textureFloor;
+    /* A single vertical quad keeps the door completely flat, unlike DrawCube. */
+    Mesh doorMesh = { 0 };
+    doorMesh.vertexCount = 4;
+    doorMesh.triangleCount = 2;
+    doorMesh.vertices = (float *)MemAlloc(12 * sizeof(float));
+    doorMesh.texcoords = (float *)MemAlloc(8 * sizeof(float));
+    doorMesh.normals = (float *)MemAlloc(12 * sizeof(float));
+    doorMesh.indices = (unsigned short *)MemAlloc(6 * sizeof(unsigned short));
+    memcpy(doorMesh.vertices, (float[]){ -0.5f, 0.0f, 0.0f,  -0.5f, 1.0f, 0.0f,  0.5f, 1.0f, 0.0f,  0.5f, 0.0f, 0.0f }, 12 * sizeof(float));
+    memcpy(doorMesh.texcoords, (float[]){ 0.0f, 1.0f,  0.0f, 0.0f,  1.0f, 0.0f,  1.0f, 1.0f }, 8 * sizeof(float));
+    memcpy(doorMesh.normals, (float[]){ 0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 1.0f }, 12 * sizeof(float));
+    memcpy(doorMesh.indices, (unsigned short[]){ 0, 1, 2,  2, 3, 0 }, 6 * sizeof(unsigned short));
+    UploadMesh(&doorMesh, false);
+    Model doorModel = LoadModelFromMesh(doorMesh);
+    doorModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = textureDoor;
 
-	/* The classroom interiors are separate floor planes using the supplied floor2 texture. */
-	Mesh classroomFloorMesh = GenMeshPlane(4.0f, 3.0f, 4, 3);
-	UploadMesh(&classroomFloorMesh, false);
-	Model classroomFloorModel = LoadModelFromMesh(classroomFloorMesh);
-	classroomFloorModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = textureFloor2;
+    GameScreen currentScreen = TITLE;
 
-	/* A single vertical quad keeps the door completely flat, unlike DrawCube. */
-	Mesh doorMesh = { 0 };
-	doorMesh.vertexCount = 4;
-	doorMesh.triangleCount = 2;
-	doorMesh.vertices = (float *)MemAlloc(12 * sizeof(float));
-	doorMesh.texcoords = (float *)MemAlloc(8 * sizeof(float));
-	doorMesh.normals = (float *)MemAlloc(12 * sizeof(float));
-	doorMesh.indices = (unsigned short *)MemAlloc(6 * sizeof(unsigned short));
-	memcpy(doorMesh.vertices, (float[]){ -0.5f, 0.0f, 0.0f,  -0.5f, 1.0f, 0.0f,  0.5f, 1.0f, 0.0f,  0.5f, 0.0f, 0.0f }, 12 * sizeof(float));
-	memcpy(doorMesh.texcoords, (float[]){ 0.0f, 1.0f,  0.0f, 0.0f,  1.0f, 0.0f,  1.0f, 1.0f }, 8 * sizeof(float));
-	memcpy(doorMesh.normals, (float[]){ 0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 1.0f }, 12 * sizeof(float));
-	memcpy(doorMesh.indices, (unsigned short[]){ 0, 1, 2,  2, 3, 0 }, 6 * sizeof(unsigned short));
-	UploadMesh(&doorMesh, false);
-	Model doorModel = LoadModelFromMesh(doorMesh);
-	doorModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = textureDoor;
-	
-	Model ceilingModel = LoadModelFromMesh(floorMesh);
+    float beatTimer = 0.0f;
+    float beatValue = 0.0f;
+    float bpm = 145.0f;
 
-	ceilingModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = textureCeiling;
-	
-	int nextTileX = 0;
-	int nextTileY = 0;
-	float pathTimer = 0.0f;
-	
-	GameScreen currentScreen = TITLE;
-	
-	float beatTimer = 0.0f;
-	float beatValue = 0.0f;
-	float bpm = 145.0f;
-	
-	float cirnoAngle = 0.0f;
-	float pulse = 0.0f;
-	bool play_bgm = false;
-	
-	bool bald_intro = true;
-	
+    float cirnoAngle = 0.0f;
+    float pulse = 0.0f;
+    bool play_bgm = false;
+
+    bool bald_intro = true;
+
     while (!WindowShouldClose())
     {
-		sysUtilCheckCallback();
-		switch (currentScreen)
+        sysUtilCheckCallback();
+        switch (currentScreen)
         {
-			case GAME:
-			{
-				if(!play_bgm)
-				{
-					play_bgm = true;
-					
-					FILE *fp;
-					fp = (FILE *)mem_open((char *)temp_ogg_bin, temp_ogg_bin_size);
-					PlayAudiofd(fp, 0, AUDIO_INFINITE_TIME);
-				}
-				
-				Vector3 oldCamPos = camera.position;
+            case GAME:
+            {
+                if(!play_bgm)
+                {
+                    play_bgm = true;
 
-				float dt = GetFrameTime();
+                    FILE *fp;
+                    fp = (FILE *)mem_open((char *)temp_ogg_bin, temp_ogg_bin_size);
+                    PlayAudiofd(fp, 0, AUDIO_INFINITE_TIME);
+                }
 
-				float lx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X);
-				float ly = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y);
+                float dt = GetFrameTime();
+                if (dt > 0.05f) dt = 0.05f;   /* a lag spike must not teleport anyone through geometry */
 
-				float rx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_X);
-				
-				if (fabsf(lx) < 0.15f) lx = 0.0f;
-				if (fabsf(ly) < 0.15f) ly = 0.0f;
-				if (fabsf(rx) < 0.15f) rx = 0.0f;
+                float lx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X);
+                float ly = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y);
+                float rx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_X);
 
-				yaw -= rx * mouseSensitivity * dt;
-				Vector3 forward = {sinf(yaw), 0.0f, cosf(yaw)};
-				forward = Vector3Normalize(forward);
-				
-				float viewYaw = yaw;
-				if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1)) viewYaw += PI;
-				Vector3 viewForward = {sinf(viewYaw), 0.0f, cosf(viewYaw)};
-				viewForward = Vector3Normalize(viewForward);
-				
-				Vector3 right = {-cosf(yaw ), 0.0f, sinf(yaw)};
-				
-				camera.position.x += forward.x * (-ly) * moveSpeed * dt;
-				camera.position.z += forward.z * (-ly) * moveSpeed * dt;
+                if (fabsf(lx) < 0.15f) lx = 0.0f;
+                if (fabsf(ly) < 0.15f) ly = 0.0f;
+                if (fabsf(rx) < 0.15f) rx = 0.0f;
 
-				camera.position.x += right.x * lx * moveSpeed * dt;
-				camera.position.z += right.z * lx * moveSpeed * dt;
-				
-				camera.position.y = 0.4f;
-				camera.target = Vector3Add(camera.position, viewForward);
+                yaw -= rx * mouseSensitivity * dt;
+                Vector3 forward = {sinf(yaw), 0.0f, cosf(yaw)};
+                forward = Vector3Normalize(forward);
 
-				int nearbyDoor = FindNearbyClassroomDoor(camera.position, mapPosition);
-				if (nearbyDoor >= 0 && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN))
-				{
-					if (classrooms[nearbyDoor].doorOpen)
-					{
-						classrooms[nearbyDoor].doorOpen = false;
-						classrooms[nearbyDoor].openTimer = 0.0f;
-					}
-					else OpenClassroomDoor(nearbyDoor);
-				}
-				UpdateClassroomDoors(dt, camera.position, cirnoPos, mapPosition);
-				
-				Vector2 playerPos = { camera.position.x, camera.position.z };
-				float Radius = 0.15f;
-				
-				if (CheckWallCollision(playerPos, Radius, mapPixels, mapWidth, mapHeight, mapPosition) ||
-					CheckClassroomCollision(playerPos, Radius, mapPosition))
-				{
-					camera.position = oldCamPos;
-				}
-				
-				//pathTimer += dt;
-				
-				int startX = (int)(cirnoPos.x - mapPosition.x);
-				int startY = (int)(cirnoPos.z - mapPosition.z);
+                float viewYaw = yaw;
+                if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1)) viewYaw += PI;
+                Vector3 viewForward = {sinf(viewYaw), 0.0f, cosf(viewYaw)};
+                viewForward = Vector3Normalize(viewForward);
 
-				int goalX = (int)(camera.position.x - mapPosition.x);
-				int goalY = (int)(camera.position.z - mapPosition.z);
-				
-				if (pathTimer >= 0.1f)
-				{
-					pathTimer = 0.0f;
-					
-					startX = Clamp(startX, 0, mapWidth-1);
-					startY = Clamp(startY, 0, mapHeight-1);
-					goalX  = Clamp(goalX , 0, mapWidth-1);
-					goalY  = Clamp(goalY , 0, mapHeight-1);
+                Vector3 right = {-cosf(yaw), 0.0f, sinf(yaw)};
 
-					if (FindPath(mapPixels, mapWidth, mapHeight, startX, startY, goalX, goalY))
-					{
-						GetNextTile(startX, startY, goalX, goalY, &nextTileX, &nextTileY);
-					}
-					else
-					{
-						nextTileX = startX;
-						nextTileY = startY;
-					}
-				}
-				
-				float targetX;
-				float targetZ;
-				
-				if (startX == goalX && startY == goalY)
-				{
-					targetX = camera.position.x;
-					targetZ = camera.position.z;
-				}
-				else
-				{
-					targetX = mapPosition.x + nextTileX + 0.5f;
-					targetZ = mapPosition.z + nextTileY + 0.5f;
-				}
+                /* Doors */
+                int nearbyDoor = FindNearbyClassroomDoor(camera.position, mapPosition);
+                if (nearbyDoor >= 0 && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN))
+                {
+                    if (classrooms[nearbyDoor].doorOpen)
+                    {
+                        classrooms[nearbyDoor].doorOpen = false;
+                        classrooms[nearbyDoor].openTimer = 0.0f;
+                    }
+                    else OpenClassroomDoor(nearbyDoor);
+                }
+                UpdateClassroomDoors(dt, camera.position, cirno.pos, mapPosition);
 
-				float dx = targetX - cirnoPos.x;
-				float dz = targetZ - cirnoPos.z;
+                /* Player movement: slides along walls instead of stopping dead */
+                Vector2 move = { forward.x * (-ly) + right.x * lx, forward.z * (-ly) + right.z * lx };
+                float moveLen = sqrtf(move.x * move.x + move.y * move.y);
+                if (moveLen > 1.0f) { move.x /= moveLen; move.y /= moveLen; }
+                move.x *= moveSpeed * dt;
+                move.y *= moveSpeed * dt;
 
-				float dist = sqrtf(dx*dx + dz*dz);
+                Vector2 playerPos = { camera.position.x, camera.position.z };
+                float Radius = CIRNO_RADIUS;
+                GridMoveCircle(&playerPos, move, Radius, mapPixels, mapWidth, mapHeight, mapPosition, ClassroomBlockedCb, &mapPosition);
 
-				if (dist > 0.09f)
-				{
-					int cirnoDoor = FindNearbyClassroomDoor(cirnoPos, mapPosition);
-					if (cirnoDoor >= 0) OpenClassroomDoor(cirnoDoor);
+                camera.position.x = playerPos.x;
+                camera.position.z = playerPos.y;
+                camera.position.y = 0.4f;
+                camera.target = Vector3Add(camera.position, viewForward);
 
-					dx /= dist;
-					dz /= dist;
+                /* Cirno */
+                int cirnoDoor = FindNearbyClassroomDoor(cirno.pos, mapPosition);
+                if (cirnoDoor >= 0) OpenClassroomDoor(cirnoDoor);
 
-					float newX = cirnoPos.x + dx * cirnoSpeed * dt;
-					float newZ = cirnoPos.z + dz * cirnoSpeed * dt;
+                ChaserUpdate(&cirno, playerPos, cirnoSpeed, Radius, dt, mapPixels, mapWidth, mapHeight, mapPosition, ClassroomBlockedCb, &mapPosition);
 
-					if (!CheckWallCollision((Vector2){newX, newZ}, Radius, mapPixels, mapWidth, mapHeight, mapPosition) &&
-						!CheckClassroomCollision((Vector2){newX, newZ}, Radius, mapPosition))
-					{
-						cirnoPos.x = newX;
-						cirnoPos.z = newZ;
-					}
-				}
-				else
-				{
-					StopAudio();
-					cirnoPos = (Vector3){ 6.7f, 0.0f, 6.7f };
-					cirnoAngle = 0.0f;
-					beatTimer = 0.0f;
-					beatValue = 0.0f;
-					nextTileX = 0;
-					nextTileY = 0;
-					pathTimer = 0.0f;
-					yaw = 0.0f;
-					camera.position = (Vector3){0.2f, 0.4f, 0.4f};
-					camera.target = (Vector3){0.185f, 0.4f, 0.0f};
-					camera.up = (Vector3){0.0f, 1.0f, 0.0f};
-					camera.fovy = 90.0f;
-					play_bgm = false;
-					bald_intro = true;
-					ResetClassroomDoors();
-					currentScreen = TITLE;
-				}
+                float cdx = camera.position.x - cirno.pos.x;
+                float cdz = camera.position.z - cirno.pos.z;
 
-				//cirnoAngle = atan2f(camera.position.x - cirnoPos.x, camera.position.z - cirnoPos.z) * RAD2DEG;
-				cirnoAngle -= 6.7f;
-				//cirnoAngle += 180.0f;
-				
-				beatTimer += dt;
+                if (cdx * cdx + cdz * cdz < CIRNO_CATCH_DIST * CIRNO_CATCH_DIST)
+                {
+                    StopAudio();
+                    ChaserReset(&cirno, cirnoStart);
+                    cirnoAngle = 0.0f;
+                    beatTimer = 0.0f;
+                    beatValue = 0.0f;
+                    yaw = 0.0f;
+                    camera.position = (Vector3){0.2f, 0.4f, 0.4f};
+                    camera.target = (Vector3){0.185f, 0.4f, 0.0f};
+                    camera.up = (Vector3){0.0f, 1.0f, 0.0f};
+                    camera.fovy = 90.0f;
+                    play_bgm = false;
+                    bald_intro = true;
+                    ResetClassroomDoors();
+                    currentScreen = TITLE;
+                }
 
-				float beatLength = 60.0f / bpm;
-				beatValue = fmodf(beatTimer, beatLength) / beatLength;
-				pulse = sinf(beatValue * PI);
-				break;
-			}
-			case TITLE:
-			{
-				ResetClassroomDoors();
-				if(bald_intro)
-				{
-					Intro_Play();
-					bald_intro = false;
-				}
-			
-				if(IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT))
-				{
-					StopAudio();
-					currentScreen = GAME;
-				}
-				break;
-			}
-			default: break;
-		}
-		
-		if(play_bgm && GetTimeAudio() >= 185450) SetTimeAudio(0);
-		
+                cirnoAngle = fmodf(cirnoAngle - 402.0f * dt, 360.0f);   /* 6.7 deg/frame at 60 fps, but frame-rate independent */
+
+                beatTimer += dt;
+
+                float beatLength = 60.0f / bpm;
+                beatValue = fmodf(beatTimer, beatLength) / beatLength;
+                pulse = sinf(beatValue * PI);
+                break;
+            }
+            case TITLE:
+            {
+                ResetClassroomDoors();
+                if(bald_intro)
+                {
+                    Intro_Play();
+                    bald_intro = false;
+                }
+
+                if(IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT))
+                {
+                    StopAudio();
+                    currentScreen = GAME;
+                }
+                break;
+            }
+            default: break;
+        }
+
+        if(play_bgm && (GetTimeAudio() >= 185450)) SetTimeAudio(0);
+
         BeginDrawing();
-
             ClearBackground(RAYWHITE);
+            switch (currentScreen)
+            {
+                case GAME:
+                {
+                    BeginMode3D(camera);
+                        rlDisableBackfaceCulling();
+                            DrawModel(floorModel, mapPosition, 1.0f, WHITE);
+                            DrawModel(classroomFloorModel, mapPosition, 1.0f, WHITE);
+                            DrawModel(WallModel, mapPosition, 1.0f, WHITE);
+                            DrawClassrooms(mapPosition, doorModel);
 
-			switch (currentScreen)
-			{
-				case GAME:
-				{
-					BeginMode3D(camera);
-						rlDisableBackfaceCulling();
-							DrawModel(floorModel, (Vector3){mapPosition.x + mapWidth/2.0f, 0.0f, mapPosition.z + mapHeight/2.0f}, 1.0f, WHITE);
-							
-							DrawModel(WallModel, mapPosition, 1.0f, WHITE);
-							DrawClassrooms(mapPosition, doorModel, classroomFloorModel);
-							
-							DrawModelEx(model2, cirnoPos, (Vector3){0,1,0}, cirnoAngle, (Vector3){0.5f, 0.5f - pulse*0.2f, 0.5f}, WHITE);
-							
-							DrawModel(ceilingModel, (Vector3){mapPosition.x + mapWidth/2.0f, wallHeight, mapPosition.z + mapHeight/2.0f}, 2.0f, WHITE);
-						rlEnableBackfaceCulling();
-					EndMode3D();
-					
-					break;
-				}
-				case TITLE:
-				{
-					DrawText("BALDI'S BASICS FOR PS3 by AcidNT3.1", 240, 120, 60, BLACK);
-					DrawText("PRESS START!", 240, 220, 60, BLACK);
-					DrawText("What's new?\n"
-							"* Fixed Back view behaviour\n"
-							"* Changed music\n"
-							"+ Cirno now kills you\n"
-							"+ Classrooms (Preview)", 240, 440, 40, BLACK);
-					break;
-				}
-				default: break;
-			}
-			
-			DrawText(version, 10, 10, 30, BLACK);
+                            DrawModelEx(model2, cirno.pos, (Vector3){0,1,0}, cirnoAngle, (Vector3){0.5f, 0.5f - pulse*0.2f, 0.5f}, WHITE);
+
+                            DrawModel(ceilingModel, mapPosition, 1.0f, WHITE);
+                        rlEnableBackfaceCulling();
+                    EndMode3D();
+
+                    break;
+                }
+                case TITLE:
+                {
+                    DrawText("BALDI'S BASICS FOR PS3", 240, 120, 60, BLACK);
+                    DrawText("PRESS START!", 240, 220, 60, BLACK);
+                    DrawText("What's new?\n"
+                            "idk. it got canceled cuz im tired of this project ngl", 240, 440, 30, BLACK);
+                    DrawText("made by acidnt3.1 productions", 240, 620, 30, BLACK);
+                    break;
+                }
+                default: break;
+            }
+
+            DrawText(version, 10, 10, 30, BLACK);
             DrawFPS(10, 50);
         EndDrawing();
     }
@@ -880,8 +645,7 @@ static void UpdateClassroomDoors(float dt, Vector3 playerPosition, Vector3 cirno
         float cirnoZ = cirnoPosition.z - doorZ;
 
         /* Do not close a door through either character. */
-        if ((playerX * playerX + playerZ * playerZ < 0.70f * 0.70f) ||
-            (cirnoX * cirnoX + cirnoZ * cirnoZ < 0.70f * 0.70f))
+        if ((playerX * playerX + playerZ * playerZ < 0.70f * 0.70f) || (cirnoX * cirnoX + cirnoZ * cirnoZ < 0.70f * 0.70f))
         {
             room->openTimer = 0.10f;
         }
@@ -904,19 +668,19 @@ static bool CheckClassroomCollision(Vector2 pos, float radius, Vector3 mapPositi
         Rectangle doorRec;
         if (room->doorSide == DOOR_NORTH)
         {
-            doorRec = (Rectangle){ doorX, doorZ, 1.0f, 0.05f };
+            doorRec = (Rectangle){ doorX, doorZ - 0.03f, 1.0f, 0.06f };
         }
         else if (room->doorSide == DOOR_SOUTH)
         {
-            doorRec = (Rectangle){ doorX, doorZ + 0.95f, 1.0f, 0.05f };
+            doorRec = (Rectangle){ doorX, doorZ + 0.97f, 1.0f, 0.06f };
         }
         else if (room->doorSide == DOOR_WEST)
         {
-            doorRec = (Rectangle){ doorX, doorZ, 0.05f, 1.0f };
+            doorRec = (Rectangle){ doorX - 0.03f, doorZ, 0.06f, 1.0f };
         }
         else 
         {
-            doorRec = (Rectangle){ doorX + 0.95f, doorZ, 0.05f, 1.0f };
+            doorRec = (Rectangle){ doorX + 0.97f, doorZ, 0.06f, 1.0f };
         }
 
         if (!room->doorOpen && CheckCollisionCircleRec(pos, radius, doorRec))
@@ -928,7 +692,7 @@ static bool CheckClassroomCollision(Vector2 pos, float radius, Vector3 mapPositi
     return false;
 }
 
-static void DrawClassrooms(Vector3 mapPosition, Model doorModel, Model classroomFloorModel)
+static void DrawClassrooms(Vector3 mapPosition, Model doorModel)
 {
     for (int i = 0; i < classroomCount; i++)
     {

@@ -15,7 +15,7 @@ APPID		:=	BALDI4PS3
 CONTENTID	:=	HP0031-$(APPID)_00-0000000000000000
 
 ICON0       :=  param/ICON0.PNG
-#PIC1		:=  param/PIC1.PNG
+PKGFILES	:=	files
 
 include $(PSL1GHT)/ppu_rules
 
@@ -131,7 +131,7 @@ $(BUILD):
 #---------------------------------------------------------------------------------
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD) $(OUTPUT).elf $(OUTPUT).self $(OUTPUT).fake.self $(OUTPUT).pkg EBOOT.BIN
+	@rm -fr $(BUILD) $(OUTPUT).elf $(OUTPUT).self $(OUTPUT).fake.self $(OUTPUT).pkg $(OUTPUT).gnpdrm.pkg EBOOT.BIN
 
 #---------------------------------------------------------------------------------
 run:
