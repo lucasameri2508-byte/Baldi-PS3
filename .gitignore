@@ -5,3 +5,6 @@ build/
 *.map
 *.o
 *.d
+
+# Generated build-time texture output (source images stay in assets/import/authorized)
+files/USRDIR/assets/generated/
