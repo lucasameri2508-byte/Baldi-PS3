@@ -52,7 +52,7 @@ static int LoadOptionalTexture(const char *path,pngData *texture,u32 *offset)
     u32 bytes,aligned;
     if(!path || !texture || !offset || !texture_cursor) return 0;
     memset(texture,0,sizeof(*texture));
-    if(pngLoadFromFile(path,texture)!=PNGDEC_ERROR_OK || !texture->bmp_out)
+    if(pngLoadFromFile(path,texture)!=0 || !texture->bmp_out)
         return 0;
     bytes=texture->pitch*texture->height;
     aligned=(bytes+15U)&~15U;
@@ -61,7 +61,7 @@ static int LoadOptionalTexture(const char *path,pngData *texture,u32 *offset)
         texture->bmp_out=NULL;
         return 0;
     }
-    RSX_MEMCPY(texture_cursor,texture->bmp_out,bytes);
+    memcpy(texture_cursor,texture->bmp_out,bytes);
     free(texture->bmp_out);
     texture->bmp_out=NULL;
     *offset=tiny3d_TextureOffset(texture_cursor);
