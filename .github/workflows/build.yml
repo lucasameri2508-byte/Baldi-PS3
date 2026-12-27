@@ -46,6 +46,9 @@ jobs:
             flipacholas/ps3devextra:latest \
             make clean pkg
 
+      - name: Verify generated textures and PS3 PKG
+        run: python tools/verify_build.py --asset-root files/USRDIR/assets/generated --pkg BaldisBasicsPS3.pkg
+
       - name: Upload PKG artifact
         uses: actions/upload-artifact@v4
         with:
