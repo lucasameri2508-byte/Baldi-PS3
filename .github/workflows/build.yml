@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# Prevent multiple rapid pushes from racing to mark different Releases as latest.
+concurrency:
+  group: baldi-ps3-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
