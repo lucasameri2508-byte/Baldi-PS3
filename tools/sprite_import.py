@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Iterable
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy import ndimage
 
 
@@ -87,8 +87,9 @@ def crop_sprite(
     crop = image.crop((x1, y1, x2, y2)).convert("RGBA")
 
     alpha_bounds = crop.getchannel("A").getbbox()
-    if alpha_bounds:
-        crop = crop.crop(alpha_bounds)
+    if alpha_bounds is None:
+        return None
+    crop = crop.crop(alpha_bounds)
     if crop.width < 1 or crop.height < 1:
         return None
 
@@ -141,6 +142,7 @@ def main() -> int:
     )
     manifest: list[dict] = []
     skipped: list[dict] = []
+    preview_files: list[Path] = []
 
     for source in files:
         try:
@@ -181,6 +183,7 @@ def main() -> int:
             frame_name = f"{safe_name(source.stem)}_{frame_index:03d}.png"
             destination = dest_dir / frame_name
             sprite.save(destination, format="PNG", optimize=True)
+            preview_files.append(destination)
             frames.append({
                 "file": destination.relative_to(output_root).as_posix(),
                 "width": sprite.width,
@@ -208,6 +211,30 @@ def main() -> int:
     (output_root / "manifest.json").write_text(
         json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8"
     )
+
+    # A compact visual index makes it easy to inspect frame order before shipping.
+    if preview_files:
+        columns, cell_w, cell_h, thumb_size = 4, 160, 164, 128
+        rows = (len(preview_files) + columns - 1) // columns
+        sheet = Image.new("RGB", (columns * cell_w, rows * cell_h), (34, 39, 45))
+        draw = ImageDraw.Draw(sheet)
+        for index, file_path in enumerate(preview_files):
+            with Image.open(file_path) as frame:
+                thumb = frame.convert("RGBA")
+                thumb.thumbnail((thumb_size, thumb_size), Image.Resampling.LANCZOS)
+            tile = Image.new("RGBA", (thumb_size, thumb_size), (74, 74, 74, 255))
+            checker = ImageDraw.Draw(tile)
+            for yy in range(0, thumb_size, 16):
+                for xx in range(0, thumb_size, 16):
+                    if ((xx // 16) + (yy // 16)) % 2:
+                        checker.rectangle((xx, yy, xx + 15, yy + 15), fill=(105, 105, 105, 255))
+            tile.alpha_composite(thumb, ((thumb_size - thumb.width) // 2, (thumb_size - thumb.height) // 2))
+            col, row = index % columns, index // columns
+            x, y = col * cell_w + 16, row * cell_h + 4
+            sheet.paste(tile.convert("RGB"), (x, y))
+            draw.text((x, y + thumb_size + 5), file_path.name[:22], fill=(242, 240, 230))
+        sheet.save(output_root / "preview.png", format="PNG", optimize=True)
+
     print(f"Finished: {sum(len(x['frames']) for x in manifest)} frame(s) from {len(manifest)} image(s).")
     if skipped:
         print(f"Skipped: {len(skipped)} image(s).")
