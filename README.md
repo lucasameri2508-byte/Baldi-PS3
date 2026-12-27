@@ -1,42 +1,52 @@
-# Baldi's Basics PS3
+# Baldi's Basics PS3 — Homebrew 3D
 
-Proyecto homebrew 3D para PlayStation 3 (HEN/CFW), desarrollado en C con PSL1GHT y Tiny3D.
+Proyecto independiente de horror escolar en 3D para PlayStation 3 (HEN/CFW), realizado en C con PSL1GHT y Tiny3D.
 
-> Esta es una reconstrucción nueva del repositorio. El prototipo inicial usa geometría 3D creada por código; no incluye recursos extraídos del juego original.
+## Estado actual
 
-## Estado
+- [x] Compilación automática del PKG mediante GitHub Actions.
+- [x] Pasillo 3D con piso en patrón de baldosas, paneles, luces y techo.
+- [x] Puertas, ventanas, marcos, tablones de anuncios y detalles de aula.
+- [x] Personaje perseguidor de geometría original con movimiento animado.
+- [x] Siete cuadernos coleccionables.
+- [x] Tres objetos de energía para recuperar resistencia.
+- [x] Resistencia y carrera con R1.
+- [x] Temporizador de partida y medidor de peligro.
+- [x] HUD con tipografía bitmap propia.
+- [x] Menú, pausa, derrota y victoria.
+- [x] Controles con DualShock 3.
+- [ ] Texturas de imagen, sonidos y animaciones avanzadas.
+- [ ] Pruebas en una PS3 física.
 
-- [x] Estructura limpia del proyecto.
-- [x] Makefile PSL1GHT con objetivo `make pkg`.
-- [x] Prototipo 3D inicial: pasillo, aulas, puertas y perseguidor geométrico.
-- [x] Controles básicos DualShock 3.
-- [x] Flujo de GitHub Actions para compilar y publicar el PKG como artefacto.
-- [ ] Modelos, texturas, sonidos y animaciones definitivos.
-- [ ] Cuadernos, preguntas y sistema completo de juego.
-- [ ] Prueba en hardware PS3 HEN.
+## Controles
 
-## Compilar
+| Botón | Acción |
+|---|---|
+| START | Empezar / pausar / reanudar |
+| CÍRCULO | Volver al menú |
+| Cruceta arriba | Avanzar |
+| Cruceta abajo | Retroceder |
+| Cruceta izquierda / derecha | Moverse lateralmente |
+| R1 + arriba | Correr usando resistencia |
 
-Se recomienda Linux o WSL con Docker instalado.
+## Compilación
+
+El proyecto usa el contenedor de desarrollo PSL1GHT/Tiny3D:
 
 ```bash
-docker run --rm -v "$PWD:/src" -w /src flipacholas/ps3devextra:latest make pkg
+docker run --rm -v "$PWD:/src" -w /src flipacholas/ps3devextra:latest make clean pkg
 ```
 
-El paquete generado se publica también en GitHub Actions al ejecutar el workflow **Build PS3 PKG**.
+También se compila automáticamente al hacer un push a `main`. El archivo PKG se publica en el artefacto **BaldisBasicsPS3-PKG** dentro de GitHub Actions.
 
-## Controles iniciales
+## Recursos y autoría
 
-- Stick izquierdo / cruceta: desplazamiento lateral y avance.
-- START: iniciar desde el menú.
-- CÍRCULO: volver al menú.
+El código, la tipografía bitmap y la geometría de esta versión se generan para este proyecto. No se extraen ni redistribuyen sprites, texturas, sonidos o modelos del juego original. Los recursos de terceros solo se podrán incorporar cuando exista una licencia o autorización que permita su uso y redistribución.
 
-## Identificador
+## Identificador PS3
 
 - Nombre: Baldi's Basics PS3
-- APPID: BALDI0001
-- Content ID: UP0001-BALDI0001_00-0000000000000000
+- APPID: `BALDI0001`
+- Content ID: `UP0001-BALDI0001_00-0000000000000000`
 
-## Licencias y recursos
-
-El código de este proyecto se desarrolla de forma independiente. Los personajes, gráficos, sonidos y marcas del juego original pertenecen a sus respectivos titulares. Se incorporarán únicamente recursos propios o con licencia compatible.
+La compilación exitosa no sustituye la prueba en hardware real; todavía hay que verificar el funcionamiento en una PS3 con HEN.
