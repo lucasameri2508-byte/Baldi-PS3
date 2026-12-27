@@ -80,15 +80,14 @@ static void DrawGame(void)
 
 int main(void)
 {
-    PadInfo padinfo;
-    PadData paddata;
-    int running=1;
+    padInfo padinfo;
+    padData paddata;
     memset(&padinfo,0,sizeof(padinfo));
     memset(&paddata,0,sizeof(paddata));
     ioPadInit(7);
     tiny3d_Init(2*1024*1024);
 
-    while(running) {
+    while(1) {
         const float step=0.055f;
         sysUtilCheckCallback();
         ioPadGetInfo(&padinfo);
