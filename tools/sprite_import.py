@@ -133,6 +133,8 @@ def main() -> int:
         parser.error(f"Cannot read sprite config {config_path}: {exc}")
     if input_root == output_root or input_root in output_root.parents:
         parser.error("Output folder cannot be inside the input folder")
+    if output_root in input_root.parents:
+        parser.error("Output folder cannot be an ancestor of the input folder")
 
     output_root.parent.mkdir(parents=True, exist_ok=True)
     if output_root.exists():
