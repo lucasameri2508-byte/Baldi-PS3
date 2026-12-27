@@ -10,6 +10,7 @@ Juego homebrew de horror escolar para PlayStation 3 (HEN/CFW), desarrollado en C
 - Temporizador, barra de peligro, pausa, victoria y derrota.
 - HUD y tipografía bitmap original.
 - Importador de hojas PNG/WebP/BMP/TGA con recorte automático o por cuadrícula.
+- Generador de gráficos originales de reserva: personaje de 4 cuadros, cuaderno, fondo, piso y pared.
 - Vista previa de sprites y manifiesto JSON.
 - Texturas opcionales para personaje, cuadernos, pantalla de título, piso y paredes.
 - Compilación automática de PKG y publicación en GitHub Releases.
@@ -69,7 +70,7 @@ Revisá `preview.png` para comprobar el orden de los recortes.
 - `generated/environment/floor/floor_000.png`: piso.
 - `generated/environment/wall/wall_000.png`: paredes.
 
-Si falta una textura, el juego usa su dibujo geométrico de reserva. La animación del personaje usa hasta 8 cuadros, repitiéndolos en orden. Piso y pared utilizan repetición de textura para cubrir el pasillo.
+Si falta una textura autorizada, el workflow crea gráficos originales de reserva. La animación del personaje usa hasta 8 cuadros, repitiéndolos en orden. Piso y pared utilizan repetición de textura para cubrir el pasillo. Los recursos importados tienen prioridad: el generador nunca los pisa.
 
 ## Compilar y obtener el PKG
 
