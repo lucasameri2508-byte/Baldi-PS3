@@ -611,7 +611,5 @@ int main(void)
             DrawOverlay("YOU WIN!","ALL 7 NOTEBOOKS FOUND","NICE WORK, STUDENT",0x4b9a63ff);
         tiny3d_Flip();
     }
-    ioPadEnd();
-    tiny3d_Exit();
     return 0;
 }
