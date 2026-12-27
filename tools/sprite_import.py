@@ -107,6 +107,8 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=Path("files/USRDIR/assets/generated"))
     parser.add_argument("--mode", choices=("auto", "grid", "single"), default="auto")
     parser.add_argument("--grid", type=parse_grid, default=(4, 2), help="Grid columns x rows, used with --mode grid")
+    parser.add_argument("--config", type=Path, default=Path("assets/sprite-config.json"),
+                        help="Optional JSON map of per-file crop modes and grid sizes")
     parser.add_argument("--alpha-threshold", type=int, default=8)
     parser.add_argument("--min-area", type=int, default=12)
     parser.add_argument("--padding", type=int, default=2)
@@ -120,6 +122,15 @@ def main() -> int:
 
     input_root = args.input.resolve()
     output_root = args.output.resolve()
+    config_path = args.config
+    if not config_path.is_absolute():
+        config_path = (Path.cwd() / config_path).resolve()
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+        if not isinstance(config, dict):
+            raise ValueError("The config root must be a JSON object")
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        parser.error(f"Cannot read sprite config {config_path}: {exc}")
     if input_root == output_root or input_root in output_root.parents:
         parser.error("Output folder cannot be inside the input folder")
 
@@ -154,10 +165,28 @@ def main() -> int:
             print(f"SKIP {source.name}: {exc}", file=sys.stderr)
             continue
 
-        if args.mode == "single":
+        relative_source = source.relative_to(input_root).as_posix()
+        file_config = config.get(relative_source, {})
+        if not isinstance(file_config, dict):
+            skipped.append({"source": relative_source, "reason": "Config entry must be an object"})
+            continue
+        file_mode = file_config.get("mode", args.mode)
+        if file_mode not in ("auto", "grid", "single"):
+            skipped.append({"source": relative_source, "reason": f"Invalid crop mode: {file_mode}"})
+            continue
+
+        if file_mode == "single":
             boxes = [(0, 0, image.width, image.height)]
-        elif args.mode == "grid":
-            cols, rows = args.grid
+        elif file_mode == "grid":
+            try:
+                file_grid = parse_grid(str(file_config.get("grid", f"{args.grid[0]}x{args.grid[1]}")))
+            except argparse.ArgumentTypeError as exc:
+                skipped.append({"source": relative_source, "reason": str(exc)})
+                continue
+            cols, rows = file_grid
+            if cols > image.width or rows > image.height:
+                skipped.append({"source": relative_source, "reason": "Grid has more cells than image pixels"})
+                continue
             boxes = grid_boxes(image.width, image.height, cols, rows)
         else:
             boxes = alpha_boxes(image, args.alpha_threshold, args.min_area)
@@ -196,7 +225,7 @@ def main() -> int:
         manifest.append({
             "source": str(source.relative_to(input_root)).replace("\\", "/"),
             "source_size": [image.width, image.height],
-            "mode": args.mode,
+            "mode": file_mode,
             "frames": frames,
         })
         print(f"OK {source.name}: {len(frames)} frame(s)")
