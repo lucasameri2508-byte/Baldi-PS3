@@ -1,13 +1,13 @@
-# Sprite import configuration
+# Configuración de hojas de sprites
 
-This file tells the importer how to crop specific authorised files. Paths are relative to `assets/import/authorized/`.
+El archivo `assets/sprite-config.json` asigna un modo de recorte por cada archivo, con rutas relativas a `assets/import/authorized/`.
 
-| Input file | Crop | Output used by game |
+| Archivo de entrada | Modo | Uso |
 |---|---|---|
-| `characters/teacher.png` | 4 frames in a horizontal row | Animated teacher |
-| `items/notebook.png` | One image | Notebook |
-| `ui/title.png` | One image | Title-screen background |
-| `environment/floor.png` | One image | Repeating floor texture |
-| `environment/wall.png` | One image | Repeating wall texture |
+| `characters/teacher.png` | `grid 4x1` | Animación del profesor |
+| `items/notebook.png` | `single` | Cuaderno |
+| `ui/title.png` | `single` | Fondo de menú |
+| `environment/floor.png` | `single` | Piso repetible |
+| `environment/wall.png` | `single` | Pared repetible |
 
-A sprite sheet with another layout can be changed by editing `grid`, for example `4x2` or `3x4`. Use `auto` when each sprite is separated by transparent pixels.
+Para una hoja diferente, modificá la cuadrícula. Por ejemplo `4x2` significa cuatro columnas y dos filas. El modo `auto` separa elementos que tengan píxeles transparentes entre sí.
