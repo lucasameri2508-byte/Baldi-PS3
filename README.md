@@ -5,7 +5,10 @@ Juego homebrew de horror escolar para PlayStation 3 (HEN/CFW), desarrollado en C
 ## Funciones
 
 - Escuela 3D con tres sectores decorados: aulas, biblioteca y cafetería.
-- Dos personajes originales: un perseguidor y un vigilante que patrulla entre carriles.
+- Tres personajes originales con comportamientos diferentes: un perseguidor, un vigilante que patrulla entre carriles y una criatura de papel atraída por la carrera.
+- Tres habitaciones con entrada e interiores propios: aula, biblioteca y cafetería; se pueden recorrer y tienen recompensas únicas.
+- Guardado automático y carga de progreso desde el menú con SELECT.
+- Música ambiental original sintetizada en tiempo real, además de efectos de sonido.
 - Siete cuadernos; cada uno abre una pregunta matemática de opción múltiple.
 - Tres errores permitidos antes de perder la partida.
 - Tres objetos con efectos diferentes: recuperar resistencia, retrasar a los perseguidores y sumar tiempo.
@@ -29,7 +32,9 @@ Juego homebrew de horror escolar para PlayStation 3 (HEN/CFW), desarrollado en C
 | Cruceta izquierda / derecha | Movimiento lateral; elegir respuesta en preguntas |
 | R1 + arriba | Correr y gastar resistencia |
 | TRIÁNGULO | Abrir / cerrar el mapa |
-| CRUZ | Confirmar respuesta matemática |
+| CRUZ | Entrar en habitaciones, recoger recompensas y confirmar respuestas |
+| SELECT (menú) | Cargar la partida guardada |
+| CÍRCULO (habitación) | Volver al pasillo |
 
 ## Preparar imágenes
 
@@ -71,6 +76,7 @@ Revisá `preview.png` para comprobar el orden de los recortes.
 
 - `generated/characters/teacher/teacher_000.png` a `teacher_007.png`: animación del perseguidor principal.
 - `generated/characters/monitor/monitor_000.png` a `monitor_003.png`: animación del vigilante patrullero.
+- `generated/characters/keeper/keeper_000.png` a `keeper_003.png`: animación de la criatura de papel.
 - `generated/items/notebook/notebook_000.png`: cuaderno.
 - `generated/ui/title/title_000.png`: fondo del menú.
 - `generated/environment/floor/floor_000.png`: piso.
@@ -91,4 +97,4 @@ También podés revisar [todas las compilaciones](https://github.com/lucasameri2
 - APPID: `BALDI0001`
 - Content ID: `UP0001-BALDI0001_00-0000000000000000`
 
-La compilación y la validación automatizada confirman que se generó el PKG y que los PNG de ejecución son legibles. Todavía se debe probar en una PS3 real con HEN; la validación de CI no sustituye una prueba de hardware. El proyecto sigue siendo una versión en desarrollo: el colegio es una ruta de pasillos con sectores decorados, no un edificio completamente libre, y todavía no incluye guardado persistente ni música de fondo.
+La compilación y la validación automatizada comprueban la generación del PKG y de los recursos gráficos. El colegio incluye tres interiores explorables; el guardado utiliza almacenamiento local de la PS3. La prueba final de estabilidad, controles, audio y guardado debe hacerse en una PS3 física con HEN.

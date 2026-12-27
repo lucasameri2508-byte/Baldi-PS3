@@ -96,6 +96,35 @@ def draw_monitor_frame(frame: int) -> Image.Image:
     return im
 
 
+def draw_keeper_frame(frame: int) -> Image.Image:
+    """Original floating paper creature attracted to sprinting players."""
+    im = Image.new("RGBA", (96, 144), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    bob = [0, -2, 0, 2][frame % 4]
+    flap = [-3, 0, 3, 0][frame % 4]
+    d.polygon([(29, 39 + bob), (64, 35 + bob), (75, 91 + bob),
+               (63, 116 + bob), (49, 108 + bob), (34, 119 + bob),
+               (20, 96 + bob)], fill="#dfe6dc", outline="#4b6267")
+    d.rectangle((30, 48 + bob, 64, 89 + bob), fill="#b8ccd6", outline="#526d79", width=2)
+    d.polygon([(28, 86 + bob), (42, 94 + bob), (34, 111 + bob),
+               (22, 101 + bob)], fill="#e9eee2", outline="#687c7b")
+    d.polygon([(62, 86 + bob), (75, 97 + bob), (65, 112 + bob),
+               (55, 98 + bob)], fill="#e9eee2", outline="#687c7b")
+    d.polygon([(30, 58 + bob), (17, 67 + flap), (8, 85 + flap),
+               (18, 91 + flap), (37, 75 + bob)], fill="#e6eadf", outline="#526d79")
+    d.polygon([(64, 57 + bob), (78, 66 - flap), (88, 83 - flap),
+               (78, 92 - flap), (58, 75 + bob)], fill="#e6eadf", outline="#526d79")
+    d.polygon([(31, 37 + bob), (42, 17 + bob), (55, 34 + bob),
+               (66, 14 + bob), (69, 47 + bob)], fill="#a9c2cf", outline="#526d79", width=2)
+    d.rectangle((39, 55 + bob, 45, 63 + bob), fill="#17232a")
+    d.rectangle((54, 55 + bob, 60, 63 + bob), fill="#17232a")
+    d.line((44, 76 + bob, 55, 76 + bob), fill="#8a5963", width=3)
+    d.line((38, 47 + bob, 60, 47 + bob), fill="#8aa2a8", width=2)
+    d.rectangle((41, 89 + bob, 56, 102 + bob), fill="#d6cda9", outline="#607477")
+    d.rectangle((46, 92 + bob, 51, 98 + bob), fill="#657d81")
+    return im
+
+
 def draw_notebook() -> Image.Image:
     im = Image.new("RGBA", (64, 72), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -202,6 +231,12 @@ def main() -> int:
     if not monitor_first.exists() or args.force:
         for frame in range(4):
             save_if_missing(monitor_dir / f"monitor_{frame:03d}.png", draw_monitor_frame(frame), args.force)
+
+    keeper_dir = root / "characters" / "keeper"
+    keeper_first = keeper_dir / "keeper_000.png"
+    if not keeper_first.exists() or args.force:
+        for frame in range(4):
+            save_if_missing(keeper_dir / f"keeper_{frame:03d}.png", draw_keeper_frame(frame), args.force)
 
     save_if_missing(root / "items" / "notebook" / "notebook_000.png", draw_notebook(), args.force)
     save_if_missing(root / "ui" / "title" / "title_000.png", draw_title(), args.force)

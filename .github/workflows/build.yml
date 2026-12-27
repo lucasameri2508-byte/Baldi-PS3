@@ -70,9 +70,9 @@ jobs:
           body: |
             Automated PS3 HEN/CFW homebrew build.
 
-            Includes the current 3D prototype and the authorised sprite pipeline.
-            Supports optional animated teacher sprites, notebook, title screen, floor and wall PNG textures.
-            All imported art must be authorised for redistribution.
+            Includes three original character behaviours, explorable classroom/library/cafeteria interiors,
+            collectible math quizzes, local save/load, original synthesized background music and effects.
+            All imported art must be owned or authorised for redistribution.
 
             This build has passed CI compilation. Real PS3 hardware testing is still required.
           files: BaldisBasicsPS3.pkg

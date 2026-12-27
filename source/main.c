@@ -16,7 +16,7 @@
 #include <matrix.h>
 
 typedef enum {
-    SCREEN_TITLE=0, SCREEN_GAME, SCREEN_QUESTION, SCREEN_PAUSE, SCREEN_LOST, SCREEN_WIN
+    SCREEN_TITLE=0, SCREEN_GAME, SCREEN_QUESTION, SCREEN_ROOM, SCREEN_PAUSE, SCREEN_LOST, SCREEN_WIN
 } GameScreen;
 
 static GameScreen screen=SCREEN_TITLE;
@@ -39,22 +39,36 @@ static int quiz_operation=0;
 static float monitor_x=1.6f;
 static float monitor_z=29.0f;
 static int monitor_direction=-1;
+static float keeper_x=-1.45f;
+static float keeper_z=36.0f;
+static int active_room=0;
+static int paused_screen=SCREEN_GAME;
+static float room_x=0.0f;
+static float room_depth=0.0f;
+static int room_reward_taken[3]={0,0,0};
+static int title_message=0;
 static int notebook_taken[7]={0,0,0,0,0,0,0};
 static int item_taken[3]={0,0,0};
 static const float notebook_world[7]={7.0f,15.0f,23.0f,31.0f,39.0f,47.0f,55.0f};
 static const float item_world[3]={11.0f,27.0f,43.0f};
 static const float notebook_x[7]={-1.45f,1.45f,-1.45f,1.45f,-1.45f,1.45f,0.0f};
 static const float item_x[3]={1.45f,-1.45f,1.45f};
+static const float room_door_world[3]={9.0f,16.0f,33.0f};
+static const float room_door_x[3]={1.75f,-1.75f,1.75f};
 
 /* Optional user-supplied PNGs. Missing files safely fall back to procedural art. */
 #define MAX_TEACHER_FRAMES 8
 #define MAX_MONITOR_FRAMES 4
+#define MAX_KEEPER_FRAMES 4
 static pngData teacher_textures[MAX_TEACHER_FRAMES];
 static u32 teacher_texture_offsets[MAX_TEACHER_FRAMES];
 static int teacher_texture_count=0;
 static pngData monitor_textures[MAX_MONITOR_FRAMES];
 static u32 monitor_texture_offsets[MAX_MONITOR_FRAMES];
 static int monitor_texture_count=0;
+static pngData keeper_textures[MAX_KEEPER_FRAMES];
+static u32 keeper_texture_offsets[MAX_KEEPER_FRAMES];
+static int keeper_texture_count=0;
 static pngData notebook_texture;
 static pngData title_texture;
 static pngData floor_texture;
@@ -80,6 +94,106 @@ static int audio_samples_left=0;
 static int audio_samples_total=0;
 static float audio_frequency=440.0f;
 static float audio_phase=0.0f;
+static float music_phase=0.0f;
+static unsigned long music_sample_counter=0;
+
+static void AudioTrigger(int effect);
+
+#define SAVE_MAGIC 0x42414C44U
+#define SAVE_VERSION 2U
+typedef struct {
+    u32 magic;
+    u32 version;
+    float player_x,travel,enemy_x,enemy_z,monitor_x,monitor_z,keeper_x,keeper_z;
+    float stamina,room_x,room_depth;
+    int notebooks,time_left,mistakes,active_room,in_room;
+    int notebook_taken[7];
+    int item_taken[3];
+    int room_reward_taken[3];
+} SaveData;
+
+static int SaveProgress(void)
+{
+    SaveData data;
+    FILE *file;
+    int i;
+    const char *paths[2]={
+        "/dev_hdd0/tmp/BALDI0001.SAV",
+        "/dev_hdd0/game/BALDI0001/USRDIR/BALDI0001.SAV"
+    };
+    memset(&data,0,sizeof(data));
+    data.magic=SAVE_MAGIC;
+    data.version=SAVE_VERSION;
+    data.player_x=player_x; data.travel=travel;
+    data.enemy_x=enemy_x; data.enemy_z=enemy_z;
+    data.monitor_x=monitor_x; data.monitor_z=monitor_z;
+    data.keeper_x=keeper_x; data.keeper_z=keeper_z;
+    data.stamina=stamina; data.room_x=room_x; data.room_depth=room_depth;
+    data.notebooks=notebooks; data.time_left=time_left; data.mistakes=mistakes;
+    data.active_room=active_room; data.in_room=(screen==SCREEN_ROOM)?1:0;
+    for(i=0;i<7;i++) data.notebook_taken[i]=notebook_taken[i];
+    for(i=0;i<3;i++) {
+        data.item_taken[i]=item_taken[i];
+        data.room_reward_taken[i]=room_reward_taken[i];
+    }
+    for(i=0;i<2;i++) {
+        file=fopen(paths[i],"wb");
+        if(!file) continue;
+        if(fwrite(&data,sizeof(data),1,file)==1) {
+            fclose(file);
+            return 1;
+        }
+        fclose(file);
+    }
+    return 0;
+}
+
+static int LoadProgress(void)
+{
+    SaveData data;
+    FILE *file=fopen("/dev_hdd0/tmp/BALDI0001.SAV","rb");
+    int i,count=0;
+    if(!file) file=fopen("/dev_hdd0/game/BALDI0001/USRDIR/BALDI0001.SAV","rb");
+    if(!file) { title_message=1; return 0; }
+    if(fread(&data,sizeof(data),1,file)!=1) {
+        fclose(file); title_message=1; return 0;
+    }
+    fclose(file);
+    if(data.magic!=SAVE_MAGIC || data.version!=SAVE_VERSION ||
+       data.travel<0.0f || data.travel>10000.0f ||
+       data.stamina<0.0f || data.stamina>100.0f ||
+       data.notebooks<0 || data.notebooks>7 ||
+       data.time_left<0 || data.time_left>600 ||
+       data.mistakes<0 || data.mistakes>3 ||
+       data.active_room<0 || data.active_room>2 ||
+       data.player_x<-2.5f || data.player_x>2.5f ||
+       data.room_depth<0.0f || data.room_depth>22.0f ||
+       data.room_x<-2.5f || data.room_x>2.5f) {
+        title_message=1;
+        return 0;
+    }
+    player_x=data.player_x; travel=data.travel;
+    enemy_x=data.enemy_x; enemy_z=data.enemy_z;
+    monitor_x=data.monitor_x; monitor_z=data.monitor_z;
+    keeper_x=data.keeper_x; keeper_z=data.keeper_z;
+    stamina=data.stamina; room_x=data.room_x; room_depth=data.room_depth;
+    notebooks=data.notebooks; time_left=data.time_left; mistakes=data.mistakes;
+    active_room=data.active_room;
+    for(i=0;i<7;i++) {
+        notebook_taken[i]=(data.notebook_taken[i]!=0);
+        if(notebook_taken[i]) count++;
+    }
+    for(i=0;i<3;i++) {
+        item_taken[i]=(data.item_taken[i]!=0);
+        room_reward_taken[i]=(data.room_reward_taken[i]!=0);
+    }
+    if(count!=notebooks) notebooks=count;
+    map_open=0;
+    screen=data.in_room?SCREEN_ROOM:SCREEN_GAME;
+    title_message=2;
+    AudioTrigger(2);
+    return 1;
+}
 
 static void AudioTrigger(int effect)
 {
@@ -149,6 +263,19 @@ static void AudioFillBlock(float *buffer)
             audio_phase+=6.28318530718f*frequency/48000.0f;
             if(audio_phase>6.28318530718f) audio_phase-=6.28318530718f;
             audio_samples_left--;
+        } else {
+            static const float melody[16]={
+                261.63f,0.0f,329.63f,392.00f,0.0f,349.23f,329.63f,0.0f,
+                293.66f,0.0f,261.63f,220.00f,0.0f,246.94f,261.63f,0.0f
+            };
+            unsigned long note=(music_sample_counter/6000UL)%16UL;
+            float frequency=melody[note];
+            if(frequency>0.0f) {
+                sample=(sinf(music_phase)+0.22f*sinf(music_phase*2.0f))*0.022f;
+                music_phase+=6.28318530718f*frequency/48000.0f;
+                if(music_phase>6.28318530718f) music_phase-=6.28318530718f;
+            }
+            music_sample_counter++;
         }
         buffer[i*2]=sample;
         buffer[i*2+1]=sample;
@@ -222,6 +349,15 @@ static void LoadOptionalGameTextures(void)
         if(!LoadOptionalTexture(path,&monitor_textures[i],&monitor_texture_offsets[i]))
             break;
         monitor_texture_count++;
+    }
+
+    /* The Page Keeper has an original four-frame floating animation. */
+    for(i=0;i<MAX_KEEPER_FRAMES;i++) {
+        sprintf(path,
+            "/dev_hdd0/game/BALDI0001/USRDIR/assets/generated/characters/keeper/keeper_%03d.png",i);
+        if(!LoadOptionalTexture(path,&keeper_textures[i],&keeper_texture_offsets[i]))
+            break;
+        keeper_texture_count++;
     }
 
     notebook_texture_ready=LoadOptionalTexture(
@@ -392,8 +528,11 @@ static void ResetGame(void)
     AudioTrigger(1);
     quiz_selected=0;
     monitor_x=1.6f; monitor_z=29.0f; monitor_direction=-1;
+    keeper_x=-1.45f; keeper_z=36.0f;
+    active_room=0; room_x=0.0f; room_depth=0.0f;
+    title_message=0;
     for(i=0;i<7;i++) notebook_taken[i]=0;
-    for(i=0;i<3;i++) item_taken[i]=0;
+    for(i=0;i<3;i++) { item_taken[i]=0; room_reward_taken[i]=0; }
     screen=SCREEN_GAME;
 }
 
@@ -614,6 +753,25 @@ static void DrawMonitor(float z)
     Box(x+0.10f,1.20f,z-0.025f,0.06f,0.07f,0.025f,0x111820ff);
 }
 
+static void DrawPageKeeper(float z)
+{
+    float x=keeper_x-player_x;
+    float y=0.15f+sinf((float)frame_counter*0.075f)*0.16f;
+    if(keeper_texture_count>0) {
+        int frame=(frame_counter/12)%keeper_texture_count;
+        DrawTexturedSprite3D(x,y,z-0.06f,1.18f,1.75f,
+                             &keeper_textures[frame],keeper_texture_offsets[frame]);
+        return;
+    }
+    Box(x-0.33f,y+0.35f,z,0.66f,0.92f,0.30f,0xdfe6dcff);
+    Box(x-0.27f,y+1.05f,z+0.01f,0.54f,0.30f,0.28f,0xb4c9d8ff);
+    Box(x-0.17f,y+1.19f,z-0.025f,0.07f,0.08f,0.025f,0x111820ff);
+    Box(x+0.08f,y+1.19f,z-0.025f,0.07f,0.08f,0.025f,0x111820ff);
+    Box(x-0.42f,y+0.52f,z+0.04f,0.12f,0.52f,0.18f,0xe8e7d8ff);
+    Box(x+0.30f,y+0.52f,z+0.04f,0.12f,0.52f,0.18f,0xe8e7d8ff);
+    Box(x-0.13f,y+0.05f,z+0.06f,0.26f,0.09f,0.12f,0x8b5962ff);
+}
+
 static void DrawStaminaBar(void)
 {
     float width=stamina*1.80f;
@@ -653,6 +811,14 @@ static void DrawHUD(void)
         u32 c=notebook_taken[i]?0x4cc879ff:0x656a70ff;
         Rect2D(300+(float)i*35.0f,18,24,22,c);
     }
+    for(i=0;i<3;i++) {
+        float door_z=room_door_world[i]-travel+1.0f;
+        if(fabsf(door_z-0.90f)<1.0f &&
+           fabsf(player_x-room_door_x[i])<1.0f) {
+            DrawText(20,104,"CROSS ENTER ROOM",1.2f,0xffdf79ff);
+            break;
+        }
+    }
 }
 
 static void DrawTitle(void)
@@ -661,8 +827,11 @@ static void DrawTitle(void)
     tiny3d_Project2D();
     if(title_texture_ready) {
         DrawTexturedSprite2D(0,0,848,512,&title_texture,title_texture_offset);
-        DrawCentered(424,390,"PRESS START",2.5f,0xfff2d5ff);
-        DrawCentered(424,430,"ARROWS MOVE  R1 RUN",1.5f,0xfff2d5ff);
+        DrawCentered(424,366,"START NEW GAME",2.0f,0xfff2d5ff);
+        DrawCentered(424,400,"SELECT LOAD SAVE",1.6f,0xfff2d5ff);
+        if(title_message==1) DrawCentered(424,438,"NO SAVE FOUND",1.0f,0xffb9a3ff);
+        else if(title_message==2) DrawCentered(424,438,"SAVE LOADED",1.0f,0xd8ffdfff);
+        DrawCentered(424,470,"ARROWS MOVE  R1 RUN",1.0f,0xfff2d5ff);
         return;
     }
     Rect2D(0,0,848,512,0x253a37ff);
@@ -677,8 +846,11 @@ static void DrawTitle(void)
     DrawCentered(424,310,"PRESS START",2.5f,0x26392bff);
     DrawCentered(424,350,"ARROWS MOVE  R1 RUN",1.35f,0x3c5145ff);
     DrawCentered(424,378,"TRIANGLE MAP",1.35f,0x3c5145ff);
-    DrawCentered(424,406,"CIRCLE BACK",1.35f,0x3c5145ff);
-    DrawCentered(424,455,"ORIGINAL PS3 HOMEBREW",1.0f,0x34463dff);
+    DrawCentered(424,402,"START NEW GAME",1.4f,0x3c5145ff);
+    DrawCentered(424,430,"SELECT LOAD SAVE",1.4f,0x3c5145ff);
+    if(title_message==1) DrawCentered(424,468,"NO SAVE FOUND",1.0f,0xb94c42ff);
+    else if(title_message==2) DrawCentered(424,468,"SAVE LOADED",1.0f,0x2f7951ff);
+    else DrawCentered(424,468,"CIRCLE BACK",1.0f,0x34463dff);
 }
 
 static void DrawOverlay(const char *title,const char *line1,const char *line2,u32 accent)
@@ -769,10 +941,10 @@ static void BeginQuestion(int index)
     screen=SCREEN_QUESTION;
 }
 
-static void UpdateQuestion(const padData *pad,int confirm_pressed)
+static void UpdateQuestion(int confirm_pressed,int left_pressed,int right_pressed)
 {
-    if(pad->BTN_LEFT) quiz_selected=(quiz_selected+2)%3;
-    if(pad->BTN_RIGHT) quiz_selected=(quiz_selected+1)%3;
+    if(left_pressed) quiz_selected=(quiz_selected+2)%3;
+    if(right_pressed) quiz_selected=(quiz_selected+1)%3;
 
     if(confirm_pressed) {
         if(quiz_options[quiz_selected]==quiz_answer) {
@@ -783,6 +955,7 @@ static void UpdateQuestion(const padData *pad,int confirm_pressed)
             pending_notebook=-1;
             AudioTrigger(2);
             screen=SCREEN_GAME;
+            SaveProgress();
         } else {
             mistakes++;
             AudioTrigger(3);
@@ -790,7 +963,125 @@ static void UpdateQuestion(const padData *pad,int confirm_pressed)
             monitor_z-=1.2f;
             pending_notebook=-1;
             screen=(mistakes>=3)?SCREEN_LOST:SCREEN_GAME;
+            SaveProgress();
         }
+    }
+}
+
+static void DrawRoom(void)
+{
+    MATRIX projection=MatrixProjPerspective(70.0f,
+        (Video_aspect==1)?(4.0f/3.0f):(16.0f/9.0f),0.1f,100.0f);
+    MATRIX view=MatrixIdentity();
+    int i;
+    float target_z=11.0f-room_depth;
+    tiny3d_Project3D();
+    tiny3d_SetProjectionMatrix(&projection);
+    tiny3d_SetMatrixModelView(&view);
+
+    Quad(-4,-1,0.2f,-4,-1,24,4,-1,24,4,-1,0.2f,0xb5ae9cff);
+    Quad(-4,3,0.2f,4,3,0.2f,4,3,24,-4,3,24,0xd9d4c6ff);
+    Quad(-4,-1,0.2f,-4,3,0.2f,-4,3,24,-4,-1,24,0xc6c0afff);
+    Quad(4,-1,0.2f,4,-1,24,4,3,24,4,3,0.2f,0xc6c0afff);
+    Quad(-4,-1,24,-4,3,24,4,3,24,4,-1,24,0xd2cbb8ff);
+
+    for(i=0;i<10;i++) {
+        float z=2.0f+(float)i*2.2f-room_depth;
+        if(z>0.2f && z<24.0f) {
+            Box(-3.98f,-0.94f,z,0.06f,0.52f,0.07f,0x8d846fff);
+            Box(3.92f,-0.94f,z,0.06f,0.52f,0.07f,0x8d846fff);
+        }
+    }
+
+    if(active_room==0) {
+        Box(-1.5f,1.2f,19.7f-room_depth,3.0f,1.05f,0.12f,0x355e49ff);
+        Box(-0.16f,1.55f,19.5f-room_depth,0.32f,0.32f,0.08f,0xe8dfc8ff);
+        for(i=0;i<4;i++) {
+            float z=4.0f+(float)i*3.8f-room_depth;
+            Box(-2.7f,-0.45f,z,1.1f,0.12f,0.72f,0x9b7049ff);
+            Box(-2.58f,-0.92f,z+0.08f,0.10f,0.47f,0.10f,0x51483fff);
+            Box(-1.72f,-0.92f,z+0.08f,0.10f,0.47f,0.10f,0x51483fff);
+            Box(1.4f,-0.45f,z+1.65f,1.1f,0.12f,0.72f,0x9b7049ff);
+            Box(1.52f,-0.92f,z+1.73f,0.10f,0.47f,0.10f,0x51483fff);
+            Box(2.38f,-0.92f,z+1.73f,0.10f,0.47f,0.10f,0x51483fff);
+        }
+    } else if(active_room==1) {
+        for(i=0;i<4;i++) {
+            float z=3.0f+(float)i*4.8f-room_depth;
+            Box(-3.55f,-0.9f,z,0.42f,2.35f,2.6f,0x75533fff);
+            Box(-3.47f,-0.25f,z+0.08f,0.24f,0.06f,2.45f,0x3f332fff);
+            Box(-3.47f,0.48f,z+0.08f,0.24f,0.06f,2.45f,0x3f332fff);
+            Box(-3.47f,1.14f,z+0.08f,0.24f,0.06f,2.45f,0x3f332fff);
+            Box(-3.47f,-0.18f,z+0.22f,0.12f,0.50f,0.25f,0x9c4d45ff);
+            Box(-3.47f,-0.18f,z+0.60f,0.12f,0.50f,0.25f,0x426b8eff);
+            Box(-3.47f,0.55f,z+1.08f,0.12f,0.50f,0.25f,0xa98a43ff);
+            Box(3.08f,-0.9f,z+1.2f,0.42f,2.35f,2.6f,0x75533fff);
+            Box(3.00f,-0.25f,z+1.28f,0.24f,0.06f,2.45f,0x3f332fff);
+            Box(3.00f,0.48f,z+1.28f,0.24f,0.06f,2.45f,0x3f332fff);
+        }
+    } else {
+        Box(-3.45f,-0.22f,5.0f-room_depth,0.52f,1.30f,7.0f,0x8d654bff);
+        Box(-3.36f,1.12f,5.1f-room_depth,0.36f,0.12f,6.8f,0xd3bd8cff);
+        for(i=0;i<3;i++) {
+            float z=4.0f+(float)i*5.0f-room_depth;
+            Box(-1.75f,-0.52f,z,1.35f,0.12f,1.0f,0x66818aff);
+            Box(-1.62f,-0.92f,z+0.08f,0.12f,0.37f,0.12f,0x424c50ff);
+            Box(-0.63f,-0.92f,z+0.08f,0.12f,0.37f,0.12f,0x424c50ff);
+            Box(1.25f,-0.52f,z+2.1f,1.35f,0.12f,1.0f,0x66818aff);
+            Box(1.38f,-0.92f,z+2.18f,0.12f,0.37f,0.12f,0x424c50ff);
+        }
+    }
+
+    if(!room_reward_taken[active_room] && target_z>0.6f && target_z<23.0f) {
+        u32 reward_color=(active_room==0)?0x65a5bfff:((active_room==1)?0xc3a44cff:0x64a66cff);
+        Box(-0.28f,0.05f,target_z,0.56f,0.64f,0.24f,reward_color);
+        Box(-0.18f,0.71f,target_z+0.02f,0.36f,0.08f,0.18f,0xe8dfc8ff);
+    }
+
+    tiny3d_Project2D();
+    Rect2D(12,10,824,54,0x17202ae8);
+    if(active_room==0) DrawText(26,22,"CLASSROOM",2.0f,0xfff2d5ff);
+    else if(active_room==1) DrawText(26,22,"LIBRARY",2.0f,0xfff2d5ff);
+    else DrawText(26,22,"CAFETERIA",2.0f,0xfff2d5ff);
+    DrawText(520,22,"CIRCLE EXIT",1.5f,0xffdf79ff);
+    if(!room_reward_taken[active_room] && target_z>0.6f && target_z<23.0f)
+        DrawCentered(424,390,"CROSS COLLECT ROOM BONUS",1.5f,0xfff2d5ff);
+    else
+        DrawCentered(424,390,"EXPLORE WITH ARROWS - CIRCLE TO EXIT",1.25f,0xfff2d5ff);
+}
+
+static void UpdateRoom(const padData *pad,int cross_pressed)
+{
+    if(pad->BTN_UP && room_depth<20.0f) room_depth+=0.055f;
+    if(pad->BTN_DOWN && room_depth>0.0f) room_depth-=0.055f;
+    if(pad->BTN_LEFT && room_x>-2.4f) room_x-=0.055f;
+    if(pad->BTN_RIGHT && room_x<2.4f) room_x+=0.055f;
+
+    if(cross_pressed && !room_reward_taken[active_room] &&
+       fabsf(room_depth-11.0f)<1.1f && fabsf(room_x)<1.35f) {
+        room_reward_taken[active_room]=1;
+        if(active_room==0) {
+            if(mistakes>0) mistakes--;
+            else time_left+=20;
+        } else if(active_room==1) {
+            time_left+=45;
+            if(time_left>360) time_left=360;
+        } else {
+            stamina=100.0f;
+        }
+        AudioTrigger(4);
+        SaveProgress();
+    }
+
+    frame_counter++;
+    second_counter++;
+    if(second_counter>=60) {
+        second_counter=0;
+        if(time_left>0) time_left--;
+    }
+    if(time_left<=0 && notebooks<7) {
+        screen=SCREEN_LOST;
+        AudioTrigger(5);
     }
 }
 
@@ -809,13 +1100,16 @@ static void DrawGame(void)
     DrawPickups();
     DrawTeacher(enemy_z);
     DrawMonitor(monitor_z);
+    DrawPageKeeper(keeper_z);
     DrawHUD();
     if(map_open) DrawMapOverlay();
 }
 
-static void UpdateGame(const padData *pad)
+static void UpdateGame(const padData *pad,int cross_pressed,int triangle_pressed)
 {
     int i;
+    if(triangle_pressed) map_open=!map_open;
+    if(map_open) return;
     const float walk=0.055f;
     const float run=0.095f;
     sprinting=(pad->BTN_R1 && stamina>0.5f)?1:0;
@@ -845,6 +1139,30 @@ static void UpdateGame(const padData *pad)
     if(sprinting) monitor_z+=0.0019f;
     if(monitor_z>34.0f) monitor_z=34.0f;
 
+    if(sprinting) {
+        keeper_z-=0.0042f;
+        if(keeper_x<player_x-0.02f) keeper_x+=0.009f;
+        if(keeper_x>player_x+0.02f) keeper_x-=0.009f;
+    } else {
+        keeper_z+=0.0014f;
+        keeper_x+=sinf((float)frame_counter*0.025f)*0.003f;
+    }
+    if(keeper_z>42.0f) keeper_z=42.0f;
+
+    for(i=0;i<3;i++) {
+        float door_z=room_door_world[i]-travel+1.0f;
+        if(fabsf(door_z-0.90f)<0.70f &&
+           fabsf(player_x-room_door_x[i])<0.82f && cross_pressed) {
+            active_room=i;
+            room_x=0.0f;
+            room_depth=0.0f;
+            screen=SCREEN_ROOM;
+            map_open=0;
+            SaveProgress();
+            return;
+        }
+    }
+
     for(i=0;i<7;i++) {
         float relz=notebook_world[i]-travel+1.0f;
         if(!notebook_taken[i] && fabsf(relz-0.85f)<0.48f &&
@@ -871,6 +1189,7 @@ static void UpdateGame(const padData *pad)
                 time_left+=25;               /* spare clock battery */
                 if(time_left>300) time_left=300;
             }
+            SaveProgress();
         }
     }
 
@@ -882,13 +1201,16 @@ static void UpdateGame(const padData *pad)
     }
     if((enemy_z<1.35f && fabsf(enemy_x-player_x)<0.90f) ||
        (monitor_z<1.25f && fabsf(monitor_x-player_x)<0.82f) ||
+       (keeper_z<1.35f && fabsf(keeper_x-player_x)<0.88f) ||
        (time_left<=0 && notebooks<7)) {
         if(screen!=SCREEN_LOST) AudioTrigger(5);
         screen=SCREEN_LOST;
+        SaveProgress();
     }
     if(notebooks>=7 && screen!=SCREEN_WIN) {
         AudioTrigger(2);
         screen=SCREEN_WIN;
+        SaveProgress();
     }
 }
 
@@ -897,6 +1219,7 @@ int main(void)
     padInfo padinfo;
     padData paddata;
     int old_start=0,old_circle=0,old_cross=0,old_triangle=0;
+    int old_select=0,old_left=0,old_right=0;
     memset(&padinfo,0,sizeof(padinfo));
     memset(&paddata,0,sizeof(paddata));
     ioPadInit(7);
@@ -905,8 +1228,9 @@ int main(void)
     LoadOptionalGameTextures();
 
     while(1) {
-        int start_now,circle_now,cross_now,triangle_now;
-        int cross_pressed,triangle_pressed;
+        int start_now,circle_now,cross_now,triangle_now,select_now;
+        int cross_pressed,circle_pressed,triangle_pressed,select_pressed;
+        int left_pressed,right_pressed;
         sysUtilCheckCallback();
         ioPadGetInfo(&padinfo);
         if(padinfo.status[0]) ioPadGetData(0,&paddata);
@@ -916,28 +1240,54 @@ int main(void)
         circle_now=(paddata.BTN_CIRCLE!=0);
         cross_now=(paddata.BTN_CROSS!=0);
         triangle_now=(paddata.BTN_TRIANGLE!=0);
+        select_now=(paddata.BTN_SELECT!=0);
         cross_pressed=cross_now && !old_cross;
+        circle_pressed=circle_now && !old_circle;
         triangle_pressed=triangle_now && !old_triangle;
-        if(start_now && !old_start) {
+        select_pressed=select_now && !old_select;
+        left_pressed=paddata.BTN_LEFT && !old_left;
+        right_pressed=paddata.BTN_RIGHT && !old_right;
+
+        if(screen==SCREEN_TITLE && select_pressed) {
+            LoadProgress();
+        } else if(start_now && !old_start) {
             if(screen==SCREEN_TITLE || screen==SCREEN_LOST || screen==SCREEN_WIN)
                 ResetGame();
-            else if(screen==SCREEN_GAME) screen=SCREEN_PAUSE;
-            else if(screen==SCREEN_PAUSE) screen=SCREEN_GAME;
+            else if(screen==SCREEN_GAME || screen==SCREEN_ROOM) {
+                paused_screen=screen;
+                SaveProgress();
+                screen=SCREEN_PAUSE;
+            } else if(screen==SCREEN_PAUSE) {
+                screen=paused_screen;
+            }
         }
-        if(circle_now && !old_circle && screen==SCREEN_GAME) {
+
+        if(circle_pressed && screen==SCREEN_GAME) {
+            SaveProgress();
             screen=SCREEN_TITLE;
             map_open=0;
+        } else if(circle_pressed && screen==SCREEN_ROOM) {
+            screen=SCREEN_GAME;
+            SaveProgress();
+        } else if(circle_pressed && screen==SCREEN_PAUSE) {
+            SaveProgress();
+            screen=SCREEN_TITLE;
         }
+
         old_start=start_now;
         old_circle=circle_now;
         old_cross=cross_now;
         old_triangle=triangle_now;
+        old_select=select_now;
+        old_left=paddata.BTN_LEFT;
+        old_right=paddata.BTN_RIGHT;
 
         if(screen==SCREEN_GAME) {
-            if(triangle_pressed) map_open=!map_open;
-            UpdateGame(&paddata);
+            UpdateGame(&paddata,cross_pressed,triangle_pressed);
+        } else if(screen==SCREEN_ROOM) {
+            UpdateRoom(&paddata,cross_pressed);
         } else if(screen==SCREEN_QUESTION) {
-            UpdateQuestion(&paddata,cross_pressed);
+            UpdateQuestion(cross_pressed,left_pressed,right_pressed);
         }
 
         tiny3d_Clear(0xffb8c4c8,TINY3D_CLEAR_ALL);
@@ -948,9 +1298,10 @@ int main(void)
             TINY3D_BLEND_RGB_FUNC_ADD | TINY3D_BLEND_ALPHA_FUNC_ADD);
         if(screen==SCREEN_TITLE) DrawTitle();
         else if(screen==SCREEN_GAME) DrawGame();
+        else if(screen==SCREEN_ROOM) DrawRoom();
         else if(screen==SCREEN_QUESTION) DrawQuestion();
         else if(screen==SCREEN_PAUSE)
-            DrawOverlay("PAUSED","PRESS START TO RESUME","CIRCLE RETURNS TO MENU",0xd49b45ff);
+            DrawOverlay("PAUSED","PRESS START TO RESUME","CIRCLE SAVES AND RETURNS",0xd49b45ff);
         else if(screen==SCREEN_LOST)
             DrawOverlay("CAUGHT!","THE TEACHER FOUND YOU","TRY AGAIN AND COLLECT 7",0xb94c42ff);
         else
