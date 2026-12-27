@@ -493,11 +493,6 @@ int main(void)
     ioPadInit(7);
     tiny3d_Init(2*1024*1024);
     LoadOptionalGameTextures();
-    tiny3d_AlphaTest(1,0x10,TINY3D_ALPHA_FUNC_GEQUAL);
-    tiny3d_BlendFunc(1,
-        TINY3D_BLEND_FUNC_SRC_RGB_SRC_ALPHA | TINY3D_BLEND_FUNC_SRC_ALPHA_SRC_ALPHA,
-        TINY3D_BLEND_FUNC_DST_RGB_ONE_MINUS_SRC_ALPHA | TINY3D_BLEND_FUNC_DST_ALPHA_ZERO,
-        TINY3D_BLEND_RGB_FUNC_ADD | TINY3D_BLEND_ALPHA_FUNC_ADD);
 
     while(1) {
         int start_now,circle_now;
@@ -522,6 +517,11 @@ int main(void)
         if(screen==SCREEN_GAME) UpdateGame(&paddata);
 
         tiny3d_Clear(0xffb8c4c8,TINY3D_CLEAR_ALL);
+        tiny3d_AlphaTest(1,0x10,TINY3D_ALPHA_FUNC_GEQUAL);
+        tiny3d_BlendFunc(1,
+            TINY3D_BLEND_FUNC_SRC_RGB_SRC_ALPHA | TINY3D_BLEND_FUNC_SRC_ALPHA_SRC_ALPHA,
+            TINY3D_BLEND_FUNC_DST_RGB_ONE_MINUS_SRC_ALPHA | TINY3D_BLEND_FUNC_DST_ALPHA_ZERO,
+            TINY3D_BLEND_RGB_FUNC_ADD | TINY3D_BLEND_ALPHA_FUNC_ADD);
         if(screen==SCREEN_TITLE) DrawTitle();
         else if(screen==SCREEN_GAME) DrawGame();
         else if(screen==SCREEN_PAUSE)
