@@ -10,6 +10,7 @@
 #include <io/pad.h>
 #include <sysutil/sysutil.h>
 #include <sysmodule/sysmodule.h>
+#include <audio/audio.h>
 #include <pngdec/pngdec.h>
 #include <tiny3d.h>
 #include <matrix.h>
@@ -68,6 +69,108 @@ static int floor_texture_ready=0;
 static int wall_texture_ready=0;
 static u32 *texture_cursor=NULL;
 static u32 texture_memory_remaining=0;
+
+/* Native PSL1GHT audio: short original synthesized effects, no external files. */
+static int audio_ready=0;
+static u32 audio_port=0;
+static u32 audio_write_index=1;
+static u64 *audio_read_index=NULL;
+static float *audio_data_start=NULL;
+static int audio_effect=0;
+static int audio_samples_left=0;
+static int audio_samples_total=0;
+static float audio_frequency=440.0f;
+static float audio_phase=0.0f;
+
+static void AudioTrigger(int effect)
+{
+    if(!audio_ready) return;
+    audio_effect=effect;
+    audio_phase=0.0f;
+    if(effect==1) { audio_frequency=520.0f; audio_samples_total=7200; }
+    else if(effect==2) { audio_frequency=880.0f; audio_samples_total=5200; }
+    else if(effect==3) { audio_frequency=190.0f; audio_samples_total=9000; }
+    else if(effect==4) { audio_frequency=660.0f; audio_samples_total=4200; }
+    else if(effect==5) { audio_frequency=110.0f; audio_samples_total=14000; }
+    else { audio_frequency=440.0f; audio_samples_total=3000; }
+    audio_samples_left=audio_samples_total;
+}
+
+static void AudioStart(void)
+{
+    AudioPortParam params;
+    AudioPortConfig config;
+    int result;
+
+    memset(&params,0,sizeof(params));
+    memset(&config,0,sizeof(config));
+    if(audioInit()!=0) return;
+
+    params.numChannels=AUDIO_PORT_2CH;
+    params.numBlocks=AUDIO_BLOCK_8;
+    params.attr=0;
+    params.level=0.72f;
+    result=audioPortOpen(&params,&audio_port);
+    if(result!=0) { audioQuit(); return; }
+
+    result=audioGetPortConfig(audio_port,&config);
+    if(result!=0) {
+        audioPortClose(audio_port);
+        audioQuit();
+        return;
+    }
+
+    audio_read_index=(u64 *)(u64)config.readIndex;
+    audio_data_start=(float *)(u64)config.audioDataStart;
+    if(!audio_read_index || !audio_data_start) {
+        audioPortClose(audio_port);
+        audioQuit();
+        return;
+    }
+
+    audio_write_index=1;
+    if(audioPortStart(audio_port)!=0) {
+        audioPortClose(audio_port);
+        audioQuit();
+        audio_read_index=NULL;
+        audio_data_start=NULL;
+        return;
+    }
+    audio_ready=1;
+}
+
+static void AudioFillBlock(float *buffer)
+{
+    int i;
+    for(i=0;i<AUDIO_BLOCK_SAMPLES;i++) {
+        float sample=0.0f;
+        if(audio_samples_left>0) {
+            float envelope=(float)audio_samples_left/(float)audio_samples_total;
+            float frequency=audio_frequency;
+            if(audio_effect==2) frequency+=((float)(audio_samples_total-audio_samples_left)*0.035f);
+            sample=sinf(audio_phase)*0.15f*envelope;
+            audio_phase+=6.28318530718f*frequency/48000.0f;
+            if(audio_phase>6.28318530718f) audio_phase-=6.28318530718f;
+            audio_samples_left--;
+        }
+        buffer[i*2]=sample;
+        buffer[i*2+1]=sample;
+    }
+}
+
+static void AudioPump(void)
+{
+    int filled;
+    if(!audio_ready || !audio_read_index || !audio_data_start) return;
+    for(filled=0;filled<AUDIO_BLOCK_8;filled++) {
+        u64 current_block=*audio_read_index;
+        float *buffer;
+        if((u64)audio_write_index==current_block) break;
+        buffer=audio_data_start+(2*AUDIO_BLOCK_SAMPLES*audio_write_index);
+        AudioFillBlock(buffer);
+        audio_write_index=(audio_write_index+1)%AUDIO_BLOCK_8;
+    }
+}
 
 static int LoadOptionalTexture(const char *path,pngData *texture,u32 *offset)
 {
@@ -286,6 +389,7 @@ static void ResetGame(void)
     stamina=100.0f; notebooks=0;
     time_left=240; frame_counter=0; second_counter=0;
     mistakes=0; map_open=0; pending_notebook=-1;
+    AudioTrigger(1);
     quiz_selected=0;
     monitor_x=1.6f; monitor_z=29.0f; monitor_direction=-1;
     for(i=0;i<7;i++) notebook_taken[i]=0;
@@ -677,9 +781,11 @@ static void UpdateQuestion(const padData *pad,int confirm_pressed)
                 notebooks++;
             }
             pending_notebook=-1;
+            AudioTrigger(2);
             screen=SCREEN_GAME;
         } else {
             mistakes++;
+            AudioTrigger(3);
             enemy_z-=1.65f;
             monitor_z-=1.2f;
             pending_notebook=-1;
@@ -752,6 +858,7 @@ static void UpdateGame(const padData *pad)
         if(!item_taken[i] && fabsf(relz-0.85f)<0.55f &&
            fabsf(player_x-item_x[i])<0.75f) {
             item_taken[i]=1;
+            AudioTrigger(4);
             if(i==0) {
                 stamina+=35.0f;             /* energy drink */
                 if(stamina>100.0f) stamina=100.0f;
@@ -773,10 +880,16 @@ static void UpdateGame(const padData *pad)
         second_counter=0;
         if(time_left>0) time_left--;
     }
-    if(enemy_z<1.35f && fabsf(enemy_x-player_x)<0.90f) screen=SCREEN_LOST;
-    if(monitor_z<1.25f && fabsf(monitor_x-player_x)<0.82f) screen=SCREEN_LOST;
-    if(notebooks>=7) screen=SCREEN_WIN;
-    if(time_left<=0 && notebooks<7) screen=SCREEN_LOST;
+    if((enemy_z<1.35f && fabsf(enemy_x-player_x)<0.90f) ||
+       (monitor_z<1.25f && fabsf(monitor_x-player_x)<0.82f) ||
+       (time_left<=0 && notebooks<7)) {
+        if(screen!=SCREEN_LOST) AudioTrigger(5);
+        screen=SCREEN_LOST;
+    }
+    if(notebooks>=7 && screen!=SCREEN_WIN) {
+        AudioTrigger(2);
+        screen=SCREEN_WIN;
+    }
 }
 
 int main(void)
@@ -788,6 +901,7 @@ int main(void)
     memset(&paddata,0,sizeof(paddata));
     ioPadInit(7);
     tiny3d_Init(2*1024*1024);
+    AudioStart();
     LoadOptionalGameTextures();
 
     while(1) {
@@ -841,6 +955,7 @@ int main(void)
             DrawOverlay("CAUGHT!","THE TEACHER FOUND YOU","TRY AGAIN AND COLLECT 7",0xb94c42ff);
         else
             DrawOverlay("YOU WIN!","ALL 7 NOTEBOOKS FOUND","NICE WORK, STUDENT",0x4b9a63ff);
+        AudioPump();
         tiny3d_Flip();
     }
     return 0;
