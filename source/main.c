@@ -4,10 +4,13 @@
  * No game-extracted sprites, textures, sounds or models are used.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <io/pad.h>
 #include <sysutil/sysutil.h>
+#include <sysmodule/sysmodule.h>
+#include <pngdec/pngdec.h>
 #include <tiny3d.h>
 #include <matrix.h>
 
@@ -32,6 +35,79 @@ static const float notebook_world[7]={7.0f,15.0f,23.0f,31.0f,39.0f,47.0f,55.0f};
 static const float item_world[3]={11.0f,27.0f,43.0f};
 static const float notebook_x[7]={-1.45f,1.45f,-1.45f,1.45f,-1.45f,1.45f,0.0f};
 static const float item_x[3]={1.45f,-1.45f,1.45f};
+
+/* Optional user-supplied PNGs. Missing files safely fall back to procedural art. */
+static pngData baldi_texture;
+static pngData notebook_texture;
+static u32 baldi_texture_offset=0;
+static u32 notebook_texture_offset=0;
+static int baldi_texture_ready=0;
+static int notebook_texture_ready=0;
+static int png_module_ready=0;
+static u32 *texture_cursor=NULL;
+static u32 texture_memory_remaining=0;
+
+static int LoadOptionalTexture(const char *path,pngData *texture,u32 *offset)
+{
+    u32 bytes,aligned;
+    if(!path || !texture || !offset || !texture_cursor) return 0;
+    memset(texture,0,sizeof(*texture));
+    if(pngLoadFromFile(path,texture)!=PNGDEC_ERROR_OK || !texture->bmp_out)
+        return 0;
+    bytes=texture->pitch*texture->height;
+    aligned=(bytes+15U)&~15U;
+    if(bytes==0 || aligned>texture_memory_remaining) {
+        free(texture->bmp_out);
+        texture->bmp_out=NULL;
+        return 0;
+    }
+    RSX_MEMCPY(texture_cursor,texture->bmp_out,bytes);
+    free(texture->bmp_out);
+    texture->bmp_out=NULL;
+    *offset=tiny3d_TextureOffset(texture_cursor);
+    texture_cursor+=aligned/4U;
+    texture_memory_remaining-=aligned;
+    return 1;
+}
+
+static void LoadOptionalGameTextures(void)
+{
+    const char *baldi_path=
+        "/dev_hdd0/game/BALDI0001/USRDIR/assets/generated/characters/baldi/baldi_000.png";
+    const char *notebook_path=
+        "/dev_hdd0/game/BALDI0001/USRDIR/assets/generated/items/notebook/notebook_000.png";
+    void *memory;
+    if(sysModuleLoad(SYSMODULE_PNGDEC)!=0) return;
+    png_module_ready=1;
+    memory=tiny3d_AllocTexture(8U*1024U*1024U);
+    if(!memory) return;
+    texture_cursor=(u32 *)memory;
+    texture_memory_remaining=8U*1024U*1024U;
+    baldi_texture_ready=LoadOptionalTexture(baldi_path,&baldi_texture,&baldi_texture_offset);
+    notebook_texture_ready=LoadOptionalTexture(notebook_path,&notebook_texture,&notebook_texture_offset);
+}
+
+static void DrawTexturedSprite3D(float center_x,float bottom_y,float z,
+                                 float width,float height,
+                                 const pngData *texture,u32 texture_offset)
+{
+    float left=center_x-width*0.5f;
+    float right=center_x+width*0.5f;
+    float top=bottom_y+height;
+    tiny3d_SetTexture(0,texture_offset,texture->width,texture->height,
+                      texture->pitch,TINY3D_TEX_FORMAT_A8R8G8B8,TEXTURE_LINEAR);
+    tiny3d_SetPolygon(TINY3D_QUADS);
+    tiny3d_VertexPos(left,bottom_y,z);
+    tiny3d_VertexColor(0xffffffff);
+    tiny3d_VertexTexture(0.0f,1.0f);
+    tiny3d_VertexPos(right,bottom_y,z);
+    tiny3d_VertexTexture(1.0f,1.0f);
+    tiny3d_VertexPos(right,top,z);
+    tiny3d_VertexTexture(1.0f,0.0f);
+    tiny3d_VertexPos(left,top,z);
+    tiny3d_VertexTexture(0.0f,0.0f);
+    tiny3d_End();
+}
 
 static void Quad(float ax,float ay,float az,float bx,float by,float bz,
                  float cx,float cy,float cz,float dx,float dy,float dz,u32 color)
@@ -216,6 +292,11 @@ static void DrawNotebook(float x,float z,int index)
 {
     float bob=sinf((float)frame_counter*0.08f+(float)index)*0.08f;
     float px=x-player_x;
+    if(notebook_texture_ready) {
+        DrawTexturedSprite3D(px,0.02f+bob,z-0.03f,0.78f,0.82f,
+                             &notebook_texture,notebook_texture_offset);
+        return;
+    }
     Box(px-0.25f,0.10f+bob,z,0.50f,0.57f,0.12f,0x246bc0ff);
     Box(px-0.20f,0.15f+bob,z-0.015f,0.40f,0.47f,0.025f,0xf5edceff);
     Box(px-0.15f,0.22f+bob,z-0.035f,0.025f,0.30f,0.025f,0x327ac5ff);
@@ -246,6 +327,11 @@ static void DrawTeacher(float z)
 {
     float x=enemy_x-player_x;
     float arm=sinf((float)frame_counter*0.17f)*0.13f;
+    if(baldi_texture_ready) {
+        DrawTexturedSprite3D(x,-0.90f,z-0.10f,1.45f,2.35f,
+                             &baldi_texture,baldi_texture_offset);
+        return;
+    }
     /* Green shirt, thin legs, head and simple expressive face. */
     Box(x-0.36f,-0.12f,z,0.72f,1.18f,0.38f,0x397c46ff);
     Box(x-0.29f,1.02f,z+0.02f,0.58f,0.58f,0.38f,0xd8b58eff);
@@ -406,6 +492,12 @@ int main(void)
     memset(&paddata,0,sizeof(paddata));
     ioPadInit(7);
     tiny3d_Init(2*1024*1024);
+    LoadOptionalGameTextures();
+    tiny3d_AlphaTest(1,0x10,TINY3D_ALPHA_FUNC_GEQUAL);
+    tiny3d_BlendFunc(1,
+        TINY3D_BLEND_FUNC_SRC_RGB_SRC_ALPHA | TINY3D_BLEND_FUNC_SRC_ALPHA_SRC_ALPHA,
+        TINY3D_BLEND_FUNC_DST_RGB_ONE_MINUS_SRC_ALPHA | TINY3D_BLEND_FUNC_DST_ALPHA_ZERO,
+        TINY3D_BLEND_RGB_FUNC_ADD | TINY3D_BLEND_ALPHA_FUNC_ADD);
 
     while(1) {
         int start_now,circle_now;
