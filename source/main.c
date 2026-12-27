@@ -272,6 +272,11 @@ static void DrawFloor(void)
 {
     int ztile,xtile;
     float phase=fmodf(travel,2.0f);
+    if(floor_texture_ready) {
+        DrawTexturedQuad3D(-4,-0.99f,1,4,-0.99f,1,4,-0.99f,46,-4,-0.99f,46,
+                           4.0f,22.0f,&floor_texture,floor_texture_offset);
+        return;
+    }
     for(ztile=0;ztile<23;ztile++) {
         float z=1.0f+(float)ztile*2.0f-phase;
         for(xtile=0;xtile<4;xtile++) {
@@ -456,11 +461,13 @@ static void DrawTitle(void)
     tiny3d_Project2D();
     if(title_texture_ready) {
         DrawTexturedSprite2D(0,0,848,512,&title_texture,title_texture_offset);
-    } else {
-        Rect2D(0,0,848,512,0x253a37ff);
-        for(i=0;i<13;i++)
-            Rect2D(0,(float)i*40.0f,848,2.0f,0x334d48ff);
+        DrawCentered(424,390,"PRESS START",2.5f,0xfff2d5ff);
+        DrawCentered(424,430,"ARROWS MOVE  R1 RUN",1.5f,0xfff2d5ff);
+        return;
     }
+    Rect2D(0,0,848,512,0x253a37ff);
+    for(i=0;i<13;i++)
+        Rect2D(0,(float)i*40.0f,848,2.0f,0x334d48ff);
     Rect2D(90,75,668,365,0xe8dfc8ff);
     Rect2D(105,90,638,335,0xd7cfb8ff);
     Rect2D(120,105,608,14,0x3b7950ff);
