@@ -35,6 +35,9 @@ jobs:
             --padding 2 \
             --max-size 512
 
+      - name: Generate original fallback game art
+        run: python tools/create_default_art.py --output files/USRDIR/assets/generated
+
       - name: Build PKG with PSL1GHT and Tiny3D
         run: |
           docker run --rm \
