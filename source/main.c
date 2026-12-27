@@ -99,10 +99,9 @@ static void LoadOptionalGameTextures(void)
         teacher_texture_count++;
     }
 
-    LoadOptionalTexture(
+    notebook_texture_ready=LoadOptionalTexture(
         "/dev_hdd0/game/BALDI0001/USRDIR/assets/generated/items/notebook/notebook_000.png",
         &notebook_texture,&notebook_texture_offset);
-    notebook_texture_ready=(notebook_texture.bmp_out==NULL && notebook_texture_offset!=0);
     title_texture_ready=LoadOptionalTexture(
         "/dev_hdd0/game/BALDI0001/USRDIR/assets/generated/ui/title/title_000.png",
         &title_texture,&title_texture_offset);
