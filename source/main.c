@@ -37,13 +37,22 @@ static const float notebook_x[7]={-1.45f,1.45f,-1.45f,1.45f,-1.45f,1.45f,0.0f};
 static const float item_x[3]={1.45f,-1.45f,1.45f};
 
 /* Optional user-supplied PNGs. Missing files safely fall back to procedural art. */
-static pngData baldi_texture;
+#define MAX_TEACHER_FRAMES 8
+static pngData teacher_textures[MAX_TEACHER_FRAMES];
+static u32 teacher_texture_offsets[MAX_TEACHER_FRAMES];
+static int teacher_texture_count=0;
 static pngData notebook_texture;
-static u32 baldi_texture_offset=0;
+static pngData title_texture;
+static pngData floor_texture;
+static pngData wall_texture;
 static u32 notebook_texture_offset=0;
-static int baldi_texture_ready=0;
+static u32 title_texture_offset=0;
+static u32 floor_texture_offset=0;
+static u32 wall_texture_offset=0;
 static int notebook_texture_ready=0;
-static int png_module_ready=0;
+static int title_texture_ready=0;
+static int floor_texture_ready=0;
+static int wall_texture_ready=0;
 static u32 *texture_cursor=NULL;
 static u32 texture_memory_remaining=0;
 
@@ -72,19 +81,37 @@ static int LoadOptionalTexture(const char *path,pngData *texture,u32 *offset)
 
 static void LoadOptionalGameTextures(void)
 {
-    const char *baldi_path=
-        "/dev_hdd0/game/BALDI0001/USRDIR/assets/generated/characters/baldi/baldi_000.png";
-    const char *notebook_path=
-        "/dev_hdd0/game/BALDI0001/USRDIR/assets/generated/items/notebook/notebook_000.png";
+    char path[192];
+    int i;
     void *memory;
     if(sysModuleLoad(SYSMODULE_PNGDEC)!=0) return;
-    png_module_ready=1;
     memory=tiny3d_AllocTexture(8U*1024U*1024U);
     if(!memory) return;
     texture_cursor=(u32 *)memory;
     texture_memory_remaining=8U*1024U*1024U;
-    baldi_texture_ready=LoadOptionalTexture(baldi_path,&baldi_texture,&baldi_texture_offset);
-    notebook_texture_ready=LoadOptionalTexture(notebook_path,&notebook_texture,&notebook_texture_offset);
+
+    /* Consecutive teacher_000.png ... teacher_007.png frames form an animation. */
+    for(i=0;i<MAX_TEACHER_FRAMES;i++) {
+        sprintf(path,
+            "/dev_hdd0/game/BALDI0001/USRDIR/assets/generated/characters/teacher/teacher_%03d.png",i);
+        if(!LoadOptionalTexture(path,&teacher_textures[i],&teacher_texture_offsets[i]))
+            break;
+        teacher_texture_count++;
+    }
+
+    LoadOptionalTexture(
+        "/dev_hdd0/game/BALDI0001/USRDIR/assets/generated/items/notebook/notebook_000.png",
+        &notebook_texture,&notebook_texture_offset);
+    notebook_texture_ready=(notebook_texture.bmp_out==NULL && notebook_texture_offset!=0);
+    title_texture_ready=LoadOptionalTexture(
+        "/dev_hdd0/game/BALDI0001/USRDIR/assets/generated/ui/title/title_000.png",
+        &title_texture,&title_texture_offset);
+    floor_texture_ready=LoadOptionalTexture(
+        "/dev_hdd0/game/BALDI0001/USRDIR/assets/generated/environment/floor/floor_000.png",
+        &floor_texture,&floor_texture_offset);
+    wall_texture_ready=LoadOptionalTexture(
+        "/dev_hdd0/game/BALDI0001/USRDIR/assets/generated/environment/wall/wall_000.png",
+        &wall_texture,&wall_texture_offset);
 }
 
 static void DrawTexturedSprite3D(float center_x,float bottom_y,float z,
@@ -106,6 +133,40 @@ static void DrawTexturedSprite3D(float center_x,float bottom_y,float z,
     tiny3d_VertexTexture(1.0f,0.0f);
     tiny3d_VertexPos(left,top,z);
     tiny3d_VertexTexture(0.0f,0.0f);
+    tiny3d_End();
+}
+
+static void DrawTexturedSprite2D(float x,float y,float width,float height,
+                                 const pngData *texture,u32 texture_offset)
+{
+    tiny3d_SetTexture(0,texture_offset,texture->width,texture->height,
+                      texture->pitch,TINY3D_TEX_FORMAT_A8R8G8B8,TEXTURE_LINEAR);
+    tiny3d_SetPolygon(TINY3D_QUADS);
+    tiny3d_VertexPos(x,y,0);
+    tiny3d_VertexColor(0xffffffff);
+    tiny3d_VertexTexture(0.0f,0.0f);
+    tiny3d_VertexPos(x+width,y,0);
+    tiny3d_VertexTexture(1.0f,0.0f);
+    tiny3d_VertexPos(x+width,y+height,0);
+    tiny3d_VertexTexture(1.0f,1.0f);
+    tiny3d_VertexPos(x,y+height,0);
+    tiny3d_VertexTexture(0.0f,1.0f);
+    tiny3d_End();
+}
+
+static void DrawTexturedQuad3D(
+    float ax,float ay,float az,float bx,float by,float bz,
+    float cx,float cy,float cz,float dx,float dy,float dz,
+    float u_repeat,float v_repeat,const pngData *texture,u32 texture_offset)
+{
+    tiny3d_SetTextureWrap(0,texture_offset,texture->width,texture->height,
+        texture->pitch,TINY3D_TEX_FORMAT_A8R8G8B8,
+        TEXTWRAP_REPEAT,TEXTWRAP_REPEAT,TEXTURE_LINEAR);
+    tiny3d_SetPolygon(TINY3D_QUADS);
+    tiny3d_VertexPos(ax,ay,az); tiny3d_VertexColor(0xffffffff); tiny3d_VertexTexture(0,0);
+    tiny3d_VertexPos(bx,by,bz); tiny3d_VertexTexture(u_repeat,0);
+    tiny3d_VertexPos(cx,cy,cz); tiny3d_VertexTexture(u_repeat,v_repeat);
+    tiny3d_VertexPos(dx,dy,dz); tiny3d_VertexTexture(0,v_repeat);
     tiny3d_End();
 }
 
@@ -229,8 +290,15 @@ static void DrawCeilingAndWalls(void)
     int i;
     float phase=fmodf(travel,8.0f);
     Quad(-4,3,1,-4,3,46,4,3,46,4,3,1,0xe0ddcfff);
-    Quad(-4,-1,1,-4,3,1,-4,3,46,-4,-1,46,0xd6d0bfff);
-    Quad(4,-1,1,4,-1,46,4,3,46,4,3,1,0xd6d0bfff);
+    if(wall_texture_ready) {
+        DrawTexturedQuad3D(-4,-1,1,-4,3,1,-4,3,46,-4,-1,46,
+                           1.0f,12.0f,&wall_texture,wall_texture_offset);
+        DrawTexturedQuad3D(4,-1,1,4,-1,46,4,3,46,4,3,1,
+                           1.0f,12.0f,&wall_texture,wall_texture_offset);
+    } else {
+        Quad(-4,-1,1,-4,3,1,-4,3,46,-4,-1,46,0xd6d0bfff);
+        Quad(4,-1,1,4,-1,46,4,3,46,4,3,1,0xd6d0bfff);
+    }
     /* Lower wall panels, baseboards and ceiling light fixtures. */
     Box(-3.96f,-0.95f,1,0.055f,0.55f,45,0x9b8e76ff);
     Box(3.905f,-0.95f,1,0.055f,0.55f,45,0x9b8e76ff);
@@ -327,9 +395,10 @@ static void DrawTeacher(float z)
 {
     float x=enemy_x-player_x;
     float arm=sinf((float)frame_counter*0.17f)*0.13f;
-    if(baldi_texture_ready) {
+    if(teacher_texture_count>0) {
+        int frame=(frame_counter/8)%teacher_texture_count;
         DrawTexturedSprite3D(x,-0.90f,z-0.10f,1.45f,2.35f,
-                             &baldi_texture,baldi_texture_offset);
+                             &teacher_textures[frame],teacher_texture_offsets[frame]);
         return;
     }
     /* Green shirt, thin legs, head and simple expressive face. */
@@ -386,9 +455,13 @@ static void DrawTitle(void)
 {
     int i;
     tiny3d_Project2D();
-    Rect2D(0,0,848,512,0x253a37ff);
-    for(i=0;i<13;i++)
-        Rect2D(0,(float)i*40.0f,848,2.0f,0x334d48ff);
+    if(title_texture_ready) {
+        DrawTexturedSprite2D(0,0,848,512,&title_texture,title_texture_offset);
+    } else {
+        Rect2D(0,0,848,512,0x253a37ff);
+        for(i=0;i<13;i++)
+            Rect2D(0,(float)i*40.0f,848,2.0f,0x334d48ff);
+    }
     Rect2D(90,75,668,365,0xe8dfc8ff);
     Rect2D(105,90,638,335,0xd7cfb8ff);
     Rect2D(120,105,608,14,0x3b7950ff);
