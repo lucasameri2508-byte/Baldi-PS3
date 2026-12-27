@@ -28,6 +28,7 @@ jobs:
           python tools/sprite_import.py \
             --input assets/import/authorized \
             --output files/USRDIR/assets/generated \
+            --config assets/sprite-config.json \
             --mode auto \
             --alpha-threshold 8 \
             --min-area 12 \
@@ -59,8 +60,8 @@ jobs:
             Automated PS3 HEN/CFW homebrew build.
 
             Includes the current 3D prototype and the authorised sprite pipeline.
-            Optional PNG character/item textures are loaded from USRDIR/assets/generated
-            when matching authorised files are supplied.
+            Supports optional animated teacher sprites, notebook, title screen, floor and wall PNG textures.
+            All imported art must be authorised for redistribution.
 
             This build has passed CI compilation. Real PS3 hardware testing is still required.
           files: BaldisBasicsPS3.pkg
