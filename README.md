@@ -1,34 +1,42 @@
-# Please note.
+# Baldi's Basics PS3
 
-I am canceling this project. I literally have lost my last spirit of motivation of continuing this project. Please, PLEASE, play my other PS3 projects, like [Orange Roulette: PS3 Edition](https://github.com/AcidPS3-Project/Orange4PS3) or [PS3Sweeper+](https://github.com/AcidPS3-Project/PS3SweeperPlus).\
-Thanks for understanding.
+Proyecto homebrew 3D para PlayStation 3 (HEN/CFW), desarrollado en C con PSL1GHT y Tiny3D.
 
-# Baldi's Basics for PS3
+> Esta es una reconstrucción nueva del repositorio. El prototipo inicial usa geometría 3D creada por código; no incluye recursos extraídos del juego original.
 
-Welcome to the Baldi's Basics for PS3 Source code. If you are looking for Legacy version's Source code, [refer here](https://github.com/AcidPS3-Project/BaldisBasics-PS3).
+## Estado
 
-I have NEVER ever seen any Baldi related games on ANY PlayStation console (Baldi's Basics PLUS does NOT count!). I have only seen the port to PSVita (and it was several years ago). Yeah... still nothing for PS3. So I decided to make this! And since I got normal way to do PS3 games with PSL1GHT, I tried to re-write this game with raylib. Now you can probably see the Legacy version, that was made with GameMaker 1.4.
+- [x] Estructura limpia del proyecto.
+- [x] Makefile PSL1GHT con objetivo `make pkg`.
+- [x] Prototipo 3D inicial: pasillo, aulas, puertas y perseguidor geométrico.
+- [x] Controles básicos DualShock 3.
+- [x] Flujo de GitHub Actions para compilar y publicar el PKG como artefacto.
+- [ ] Modelos, texturas, sonidos y animaciones definitivos.
+- [ ] Cuadernos, preguntas y sistema completo de juego.
+- [ ] Prueba en hardware PS3 HEN.
 
-# How to compile
+## Compilar
 
-## Preparation
-You need a machine running Linux. WSL is supported. (in fact I'm using WSL).
+Se recomienda Linux o WSL con Docker instalado.
 
-1. Get [PS3DEV](https://github.com/ps3dev/ps3dev) and it's dependencies.
-2. Download the source of Python2's latest version, compile it and install it.
-3. Before continuing, compile and install [RSXGL](https://github.com/gzorin/RSXGL) with it's dependencies.
-4. Compile and install [raylib](https://github.com/nbe1233/raylib-ps3).
+```bash
+docker run --rm -v "$PWD:/src" -w /src flipacholas/ps3devextra:latest make pkg
+```
 
-## Building
-1. Compile the game using `make pkg` command.
-2. If you don't know how to repack pkg to include data from USRDIR folder, skip this step.
-3. Install PKG in your PS3 system.
-4. Play it!
+El paquete generado se publica también en GitHub Actions al ejecutar el workflow **Build PS3 PKG**.
 
-# Additional Notes
-* The game's code is AI-Assisted.
-* The game is not finished yet.
+## Controles iniciales
 
-# Special Thanks
-* nbe1233 for helping with raylib installation
-* mystman12 for creating original game
+- Stick izquierdo / cruceta: desplazamiento lateral y avance.
+- START: iniciar desde el menú.
+- CÍRCULO: volver al menú.
+
+## Identificador
+
+- Nombre: Baldi's Basics PS3
+- APPID: BALDI0001
+- Content ID: UP0001-BALDI0001_00-0000000000000000
+
+## Licencias y recursos
+
+El código de este proyecto se desarrolla de forma independiente. Los personajes, gráficos, sonidos y marcas del juego original pertenecen a sus respectivos titulares. Se incorporarán únicamente recursos propios o con licencia compatible.

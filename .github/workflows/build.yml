@@ -1,0 +1,29 @@
+name: Build PS3 PKG
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build PKG with PSL1GHT and Tiny3D
+        run: |
+          docker run --rm \
+            -v "$PWD:/src" \
+            -w /src \
+            flipacholas/ps3devextra:latest \
+            make clean pkg
+
+      - name: Upload PKG
+        uses: actions/upload-artifact@v4
+        with:
+          name: BaldisBasicsPS3-PKG
+          path: "*.pkg"
+          if-no-files-found: error
+          retention-days: 14

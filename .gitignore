@@ -1,6 +1,7 @@
-build
-*.bat
-*.self
+build/
 *.elf
+*.self
 *.pkg
-*.sh
+*.map
+*.o
+*.d
