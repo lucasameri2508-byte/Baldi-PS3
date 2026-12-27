@@ -1,0 +1,18 @@
+{
+  "characters/teacher.png": {
+    "mode": "grid",
+    "grid": "4x1"
+  },
+  "items/notebook.png": {
+    "mode": "single"
+  },
+  "ui/title.png": {
+    "mode": "single"
+  },
+  "environment/floor.png": {
+    "mode": "single"
+  },
+  "environment/wall.png": {
+    "mode": "single"
+  }
+}
