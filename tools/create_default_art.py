@@ -61,6 +61,41 @@ def draw_teacher_frame(frame: int) -> Image.Image:
     return im
 
 
+def draw_monitor_frame(frame: int) -> Image.Image:
+    """Draw an original school night-watch character with a four-frame walk cycle."""
+    im = Image.new("RGBA", (96, 144), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+
+    leg_a = [(-3, 3), (1, -2), (3, 2), (0, -3)][frame % 4]
+    leg_b = [(-2, -2), (0, 3), (3, -1), (0, 3)][frame % 4]
+    d.rectangle((34 + leg_a[0], 96, 44 + leg_a[0], 126 + leg_a[1]), fill="#1d2b3b", outline="#101820")
+    d.rectangle((52 + leg_b[0], 96, 62 + leg_b[0], 126 + leg_b[1]), fill="#1d2b3b", outline="#101820")
+    d.rectangle((27 + leg_a[0], 124 + leg_a[1], 46 + leg_a[0], 134 + leg_a[1]), fill="#342d32", outline="#101018")
+    d.rectangle((50 + leg_b[0], 124 + leg_b[1], 70 + leg_b[0], 134 + leg_b[1]), fill="#342d32", outline="#101018")
+
+    swing = [-4, -1, 4, 1][frame % 4]
+    d.rectangle((19, 60 + swing, 30, 94 + swing), fill="#d1a17d", outline="#3c2b2a")
+    d.rectangle((66, 60 - swing, 77, 94 - swing), fill="#d1a17d", outline="#3c2b2a")
+    d.rectangle((29, 49, 67, 103), fill="#294765", outline="#15283c", width=3)
+    d.rectangle((36, 54, 60, 95), fill="#d1a34f", outline="#6c512a", width=2)
+    d.rectangle((43, 61, 53, 89), fill="#f0d49a")
+    d.rectangle((55, 71, 63, 83), fill="#26384c")
+
+    # Face, short hair and a distinctive watchman's cap.
+    d.rectangle((34, 14, 62, 46), fill="#d9ad88", outline="#4b3029", width=2)
+    d.rectangle((31, 10, 38, 28), fill="#33303a")
+    d.rectangle((39, 7, 60, 17), fill="#33303a")
+    d.rectangle((59, 16, 65, 29), fill="#33303a")
+    d.rectangle((40, 27, 44, 31), fill="#20242b")
+    d.rectangle((53, 27, 57, 31), fill="#20242b")
+    d.rectangle((43, 37, 55, 39), fill="#82504a")
+    d.rectangle((29, 11, 67, 19), fill="#25364d", outline="#101820", width=2)
+    d.rectangle((24, 17, 72, 21), fill="#344d6a", outline="#101820")
+    d.rectangle((45, 12, 53, 16), fill="#d1a34f")
+    d.rectangle((56, 58, 63, 72), fill="#ece0c0", outline="#344454")
+    return im
+
+
 def draw_notebook() -> Image.Image:
     im = Image.new("RGBA", (64, 72), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -161,6 +196,12 @@ def main() -> int:
     if not teacher_first.exists() or args.force:
         for frame in range(4):
             save_if_missing(teacher_dir / f"teacher_{frame:03d}.png", draw_teacher_frame(frame), args.force)
+
+    monitor_dir = root / "characters" / "monitor"
+    monitor_first = monitor_dir / "monitor_000.png"
+    if not monitor_first.exists() or args.force:
+        for frame in range(4):
+            save_if_missing(monitor_dir / f"monitor_{frame:03d}.png", draw_monitor_frame(frame), args.force)
 
     save_if_missing(root / "items" / "notebook" / "notebook_000.png", draw_notebook(), args.force)
     save_if_missing(root / "ui" / "title" / "title_000.png", draw_title(), args.force)
