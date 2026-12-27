@@ -74,7 +74,6 @@ static u32 texture_memory_remaining=0;
 static int audio_ready=0;
 static u32 audio_port=0;
 static u32 audio_write_index=1;
-static u64 *audio_read_index=NULL;
 static float *audio_data_start=NULL;
 static int audio_effect=0;
 static int audio_samples_left=0;
@@ -98,8 +97,8 @@ static void AudioTrigger(int effect)
 
 static void AudioStart(void)
 {
-    AudioPortParam params;
-    AudioPortConfig config;
+    audioPortParam params;
+    audioPortConfig config;
     int result;
 
     memset(&params,0,sizeof(params));
@@ -108,7 +107,7 @@ static void AudioStart(void)
 
     params.numChannels=AUDIO_PORT_2CH;
     params.numBlocks=AUDIO_BLOCK_8;
-    params.attr=0;
+    params.attrib=0;
     params.level=0.72f;
     result=audioPortOpen(&params,&audio_port);
     if(result!=0) { audioQuit(); return; }
@@ -120,9 +119,8 @@ static void AudioStart(void)
         return;
     }
 
-    audio_read_index=(u64 *)(u64)config.readIndex;
     audio_data_start=(float *)(u64)config.audioDataStart;
-    if(!audio_read_index || !audio_data_start) {
+    if(!audio_data_start) {
         audioPortClose(audio_port);
         audioQuit();
         return;
@@ -132,7 +130,6 @@ static void AudioStart(void)
     if(audioPortStart(audio_port)!=0) {
         audioPortClose(audio_port);
         audioQuit();
-        audio_read_index=NULL;
         audio_data_start=NULL;
         return;
     }
@@ -161,9 +158,12 @@ static void AudioFillBlock(float *buffer)
 static void AudioPump(void)
 {
     int filled;
-    if(!audio_ready || !audio_read_index || !audio_data_start) return;
+    audioPortConfig config;
+    if(!audio_ready || !audio_data_start) return;
     for(filled=0;filled<AUDIO_BLOCK_8;filled++) {
-        u64 current_block=*audio_read_index;
+        u64 current_block;
+        if(audioGetPortConfig(audio_port,&config)!=0) break;
+        current_block=config.readIndex;
         float *buffer;
         if((u64)audio_write_index==current_block) break;
         buffer=audio_data_start+(2*AUDIO_BLOCK_SAMPLES*audio_write_index);
