@@ -1,13 +1,23 @@
-# Authorized art goes here
+# Importación de sprites autorizados
 
-Put only artwork that you created yourself or that you have explicit permission to use and redistribute in the PS3 game package.
+Colocá aquí únicamente imágenes creadas por vos o que tengas permiso expreso para utilizar y redistribuir dentro del PKG.
 
-The import workflow reads PNG, WebP, BMP and TGA files from this folder only. It does not process the sibling `assets/import/` folder, where reference files may be kept for private inspection.
+Usá estos nombres para que el juego las reconozca automáticamente:
 
-Suggested layout:
-- `characters/baldi.png`
-- `items/notebook.png`
-- `environment/wall.png`
-- `ui/title.png`
+```text
+characters/teacher.png
+items/notebook.png
+ui/title.png
+environment/floor.png
+environment/wall.png
+```
 
-For transparent sprite sheets, the importer automatically separates disconnected visible regions. For tightly packed sheets with no transparent gaps, run locally with `--mode grid --grid COLSxROWS`. Never overwrite your original source sheets.
+- `teacher.png`: hoja de 4 cuadros horizontales (4x1). El juego anima hasta 8 cuadros si agregás más y ajustás la configuración.
+- `notebook.png`: una imagen con transparencia.
+- `title.png`: fondo del menú, preferentemente 848x512.
+- `floor.png`: textura cuadrada o repetible para el piso.
+- `wall.png`: textura repetible para las paredes.
+
+Podés ajustar cada modo y cuadrícula en `assets/sprite-config.json`. El importador crea una vista previa y archivos individuales en `files/USRDIR/assets/generated/`; no altera tus originales.
+
+Si no agregás imágenes, el juego sigue usando sus gráficos geométricos de reserva.
