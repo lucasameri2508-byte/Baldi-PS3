@@ -4,10 +4,14 @@ Juego homebrew de horror escolar para PlayStation 3 (HEN/CFW), desarrollado en C
 
 ## Funciones
 
-- Pasillo 3D con baldosas, paneles, puertas, luces y anuncios.
-- Personaje perseguidor con animación por sprites opcionales.
-- Siete cuadernos coleccionables, objetos de resistencia y carrera con R1.
-- Temporizador, barra de peligro, pausa, victoria y derrota.
+- Escuela 3D con tres sectores decorados: aulas, biblioteca y cafetería.
+- Dos personajes originales: un perseguidor y un vigilante que patrulla entre carriles.
+- Siete cuadernos; cada uno abre una pregunta matemática de opción múltiple.
+- Tres errores permitidos antes de perder la partida.
+- Tres objetos con efectos diferentes: recuperar resistencia, retrasar a los perseguidores y sumar tiempo.
+- Mapa escolar que se abre con TRIÁNGULO.
+- Efectos de sonido originales sintetizados en tiempo real usando la biblioteca de audio de PSL1GHT.
+- Temporizador, barra de peligro, resistencia, pausa, victoria y derrota.
 - HUD y tipografía bitmap original.
 - Importador de hojas PNG/WebP/BMP/TGA con recorte automático o por cuadrícula.
 - Generador de gráficos originales de reserva: personaje de 4 cuadros, cuaderno, fondo, piso y pared.
@@ -20,11 +24,12 @@ Juego homebrew de horror escolar para PlayStation 3 (HEN/CFW), desarrollado en C
 | Botón | Acción |
 |---|---|
 | START | Empezar / pausar / reanudar |
-| CÍRCULO | Volver al menú durante la partida |
-| Cruceta arriba | Avanzar |
-| Cruceta abajo | Retroceder |
-| Cruceta izquierda / derecha | Movimiento lateral |
+| CÍRCULO | Volver al menú |
+| Cruceta arriba / abajo | Avanzar / retroceder |
+| Cruceta izquierda / derecha | Movimiento lateral; elegir respuesta en preguntas |
 | R1 + arriba | Correr y gastar resistencia |
+| TRIÁNGULO | Abrir / cerrar el mapa |
+| CRUZ | Confirmar respuesta matemática |
 
 ## Preparar imágenes
 
@@ -64,13 +69,14 @@ Revisá `preview.png` para comprobar el orden de los recortes.
 
 ### Ubicaciones que usa el juego
 
-- `generated/characters/teacher/teacher_000.png` a `teacher_007.png`: animación.
+- `generated/characters/teacher/teacher_000.png` a `teacher_007.png`: animación del perseguidor principal.
+- `generated/characters/monitor/monitor_000.png` a `monitor_003.png`: animación del vigilante patrullero.
 - `generated/items/notebook/notebook_000.png`: cuaderno.
 - `generated/ui/title/title_000.png`: fondo del menú.
 - `generated/environment/floor/floor_000.png`: piso.
 - `generated/environment/wall/wall_000.png`: paredes.
 
-Si falta una textura autorizada, el workflow crea gráficos originales de reserva. La animación del personaje usa hasta 8 cuadros, repitiéndolos en orden. Piso y pared utilizan repetición de textura para cubrir el pasillo. Los recursos importados tienen prioridad: el generador nunca los pisa.
+Si falta una textura autorizada, el workflow crea gráficos originales de reserva. El perseguidor principal usa hasta 8 cuadros y el vigilante hasta 4, repitiéndolos en orden. Piso y pared utilizan repetición de textura para cubrir los pasillos. Los recursos importados tienen prioridad: el generador nunca los pisa.
 
 ## Compilar y obtener el PKG
 
@@ -85,4 +91,4 @@ También podés revisar [todas las compilaciones](https://github.com/lucasameri2
 - APPID: `BALDI0001`
 - Content ID: `UP0001-BALDI0001_00-0000000000000000`
 
-La compilación exitosa confirma que se generó el PKG; todavía se debe probar en una PS3 real con HEN.
+La compilación y la validación automatizada confirman que se generó el PKG y que los PNG de ejecución son legibles. Todavía se debe probar en una PS3 real con HEN; la validación de CI no sustituye una prueba de hardware. El proyecto sigue siendo una versión en desarrollo: el colegio es una ruta de pasillos con sectores decorados, no un edificio completamente libre, y todavía no incluye guardado persistente ni música de fondo.
