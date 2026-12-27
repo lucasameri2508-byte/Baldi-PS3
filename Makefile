@@ -17,7 +17,7 @@ TARGET      := BaldisBasicsPS3
 BUILD       := build
 SOURCES     := source
 INCLUDES    := include
-LIBS        := -ltiny3d -lio -lsysutil -lsysmodule -lpngdec -lrsx -lgcm_sys -lrt -lm
+LIBS        := -ltiny3d -lio -lsysutil -lrsx -lgcm_sys -lrt -llv2 -lpngdec -lsysmodule -lm
 CFLAGS      := -O2 -Wall -mcpu=cell $(MACHDEP) $(INCLUDE)
 CXXFLAGS    := $(CFLAGS)
 LDFLAGS     := $(MACHDEP) -Wl,-Map,$(notdir $@).map
