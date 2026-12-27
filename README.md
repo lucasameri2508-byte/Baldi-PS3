@@ -2,17 +2,17 @@
 
 Juego homebrew de horror escolar para PlayStation 3 (HEN/CFW), desarrollado en C con PSL1GHT y Tiny3D.
 
-## Funciones incluidas
+## Funciones
 
-- Pasillo 3D con baldosas, paredes, paneles, luces y puertas de aulas.
-- Personaje perseguidor con movimiento y dificultad progresiva.
-- Siete cuadernos coleccionables y tres objetos de resistencia.
-- Carrera con R1, resistencia, temporizador y barra de peligro.
-- Menú, pausa, derrota y victoria.
+- Pasillo 3D con baldosas, paneles, puertas, luces y anuncios.
+- Personaje perseguidor con animación por sprites opcionales.
+- Siete cuadernos coleccionables, objetos de resistencia y carrera con R1.
+- Temporizador, barra de peligro, pausa, victoria y derrota.
 - HUD y tipografía bitmap original.
-- Importador de hojas de sprites con recorte automático, vista previa y manifiesto.
-- Carga opcional de texturas PNG para el personaje y los cuadernos.
-- Compilación automática del PKG y publicación de Releases versionadas.
+- Importador de hojas PNG/WebP/BMP/TGA con recorte automático o por cuadrícula.
+- Vista previa de sprites y manifiesto JSON.
+- Texturas opcionales para personaje, cuadernos, pantalla de título, piso y paredes.
+- Compilación automática de PKG y publicación en GitHub Releases.
 
 ## Controles DualShock 3
 
@@ -25,65 +25,63 @@ Juego homebrew de horror escolar para PlayStation 3 (HEN/CFW), desarrollado en C
 | Cruceta izquierda / derecha | Movimiento lateral |
 | R1 + arriba | Correr y gastar resistencia |
 
-## Importar y recortar imágenes
+## Preparar imágenes
 
-El importador solo procesa imágenes que pongas en `assets/import/authorized/`. No procesa los archivos de referencia guardados en `assets/import/`.
+Usá solo imágenes propias o con permiso para incorporarlas y redistribuirlas en el PKG. No pongas archivos de terceros sin autorización.
 
-Ejemplo de nombres recomendados:
+La carpeta admitida es `assets/import/authorized/`. Ejemplo:
 
 ```text
 assets/import/authorized/
 ├── characters/
-│   └── baldi.png
-└── items/
-    └── notebook.png
+│   └── teacher.png       # 4 cuadros de animación en una fila
+├── items/
+│   └── notebook.png      # cuaderno
+├── ui/
+│   └── title.png         # fondo completo del menú
+└── environment/
+    ├── floor.png         # textura repetible del piso
+    └── wall.png          # textura repetible de las paredes
 ```
 
-1. Coloca PNG/WebP/BMP/TGA propios o con permiso para usarlos y redistribuirlos.
-2. El modo automático separa elementos visibles que estén separados por transparencia.
-3. Para hojas apretadas en una cuadrícula, usa el modo grid localmente:
+La configuración está en `assets/sprite-config.json`. Por defecto, `teacher.png` se divide como cuadrícula 4x1; los demás archivos son imágenes individuales. Cambiá el valor `grid` si la hoja tiene otra cantidad de columnas/filas. Las imágenes separadas por transparencia también pueden utilizar el modo `auto`.
 
-```bash
-python -m pip install -r tools/requirements.txt
-python tools/sprite_import.py --input assets/import/authorized --output files/USRDIR/assets/generated --mode grid --grid 4x2
+El importador crea archivos PNG individuales sin modificar los originales y genera:
+
+- `files/USRDIR/assets/generated/manifest.json`
+- `files/USRDIR/assets/generated/preview.png`
+- Un directorio con los cuadros individuales de cada hoja.
+
+### Probar el importador en Windows
+
+```powershell
+py -m pip install -r tools/requirements.txt
+py tools/sprite_import.py --config assets/sprite-config.json
 ```
 
-4. Revisa `files/USRDIR/assets/generated/preview.png` y `manifest.json`.
-5. Para el personaje, el juego busca el primer cuadro en `generated/characters/baldi/baldi_000.png`.
-6. Para los cuadernos, busca `generated/items/notebook/notebook_000.png`.
+Revisá `preview.png` para comprobar el orden de los recortes.
 
-El modo automático conserva el orden de lectura (arriba a abajo y de izquierda a derecha). Si una hoja tiene cuadros sin espacio transparente entre ellos, usa `--mode grid` con el número correcto de columnas y filas. Los originales nunca se modifican.
+### Ubicaciones que usa el juego
 
-### Cómo funciona la carga en PS3
+- `generated/characters/teacher/teacher_000.png` a `teacher_007.png`: animación.
+- `generated/items/notebook/notebook_000.png`: cuaderno.
+- `generated/ui/title/title_000.png`: fondo del menú.
+- `generated/environment/floor/floor_000.png`: piso.
+- `generated/environment/wall/wall_000.png`: paredes.
 
-El PKG copia las imágenes preparadas a `/USRDIR/assets/generated/`. En ejecución, Tiny3D/PNGDEC intenta cargar los dos nombres anteriores. Si el archivo no existe o no se puede decodificar, el juego usa su dibujo geométrico de reserva. La primera imagen de cada hoja es la que se muestra por ahora; la reproducción de animaciones por varios cuadros todavía queda pendiente.
+Si falta una textura, el juego usa su dibujo geométrico de reserva. La animación del personaje usa hasta 8 cuadros, repitiéndolos en orden. Piso y pared utilizan repetición de textura para cubrir el pasillo.
 
-## Compilar
+## Compilar y obtener el PKG
 
-Requiere Docker y el entorno PSL1GHT/Tiny3D:
+GitHub Actions ejecuta el importador y compila el juego con PSL1GHT/Tiny3D. Si la compilación termina bien, publica automáticamente el PKG en Releases.
 
-```bash
-docker run --rm -v "$PWD:/src" -w /src flipacholas/ps3devextra:latest make clean pkg
-```
+[Descargar la última versión](https://github.com/lucasameri2508-byte/Baldi-PS3/releases/latest)
 
-GitHub Actions ejecuta el importador, compila el juego, sube el PKG como artefacto y crea una Release si la compilación termina correctamente.
-
-## Descargar el PKG final
-
-Abrí la pestaña **Releases** del repositorio y descargá `BaldisBasicsPS3.pkg` de la versión más reciente:
-
-https://github.com/lucasameri2508-byte/Baldi-PS3/releases/latest
-
-También queda disponible como artefacto de cada ejecución de GitHub Actions.
+También podés revisar [todas las compilaciones](https://github.com/lucasameri2508-byte/Baldi-PS3/actions).
 
 ## Identificador PS3
 
-- Nombre: Baldi's Basics PS3
 - APPID: `BALDI0001`
 - Content ID: `UP0001-BALDI0001_00-0000000000000000`
 
-## Recursos y licencias
-
-El código, la tipografía y la geometría de reserva son originales del proyecto. El importador y el sistema de texturas están preparados para recursos propios o con licencia que permita su uso y redistribución. No se empaquetan automáticamente los archivos de referencia guardados fuera de `assets/import/authorized/`.
-
-Una compilación correcta confirma que el PKG fue generado; todavía hace falta probarlo en una PS3 real con HEN.
+La compilación exitosa confirma que se generó el PKG; todavía se debe probar en una PS3 real con HEN.
