@@ -12,7 +12,9 @@ environment/floor.png
 environment/wall.png
 ```
 
-- `teacher.png`: hoja de 4 cuadros horizontales (4x1). El juego anima hasta 8 cuadros si agregás más y ajustás la configuración.
+- `teacher.png`: hoja de 4 cuadros horizontales (4x1); admite hasta 8 cuadros.
+- `monitor.png`: hoja de 4 cuadros horizontales (4x1) para el vigilante.
+- `keeper.png`: hoja de 4 cuadros horizontales (4x1) para la criatura de papel.
 - `notebook.png`: una imagen con transparencia.
 - `title.png`: fondo del menú, preferentemente 848x512.
 - `floor.png`: textura cuadrada o repetible para el piso.

@@ -450,6 +450,12 @@ static void Box(float x,float y,float z,float w,float h,float d,u32 color)
     Quad(X,y,z,X,y,Z,X,Y,Z,X,Y,z,color);
 }
 
+static void RoomBox(float x,float y,float z,float w,float h,float d,u32 color)
+{
+    /* Shift room geometry opposite to the player's lateral movement. */
+    Box(x-room_x,y,z,w,h,d,color);
+}
+
 static void Rect2D(float x,float y,float w,float h,u32 color)
 {
     Quad(x,y,0,x+w,y,0,x+w,y+h,0,x,y+h,0,color);
@@ -988,54 +994,54 @@ static void DrawRoom(void)
     for(i=0;i<10;i++) {
         float z=2.0f+(float)i*2.2f-room_depth;
         if(z>0.2f && z<24.0f) {
-            Box(-3.98f,-0.94f,z,0.06f,0.52f,0.07f,0x8d846fff);
-            Box(3.92f,-0.94f,z,0.06f,0.52f,0.07f,0x8d846fff);
+            RoomBox(-3.98f,-0.94f,z,0.06f,0.52f,0.07f,0x8d846fff);
+            RoomBox(3.92f,-0.94f,z,0.06f,0.52f,0.07f,0x8d846fff);
         }
     }
 
     if(active_room==0) {
-        Box(-1.5f,1.2f,19.7f-room_depth,3.0f,1.05f,0.12f,0x355e49ff);
-        Box(-0.16f,1.55f,19.5f-room_depth,0.32f,0.32f,0.08f,0xe8dfc8ff);
+        RoomBox(-1.5f,1.2f,19.7f-room_depth,3.0f,1.05f,0.12f,0x355e49ff);
+        RoomBox(-0.16f,1.55f,19.5f-room_depth,0.32f,0.32f,0.08f,0xe8dfc8ff);
         for(i=0;i<4;i++) {
             float z=4.0f+(float)i*3.8f-room_depth;
-            Box(-2.7f,-0.45f,z,1.1f,0.12f,0.72f,0x9b7049ff);
-            Box(-2.58f,-0.92f,z+0.08f,0.10f,0.47f,0.10f,0x51483fff);
-            Box(-1.72f,-0.92f,z+0.08f,0.10f,0.47f,0.10f,0x51483fff);
-            Box(1.4f,-0.45f,z+1.65f,1.1f,0.12f,0.72f,0x9b7049ff);
-            Box(1.52f,-0.92f,z+1.73f,0.10f,0.47f,0.10f,0x51483fff);
-            Box(2.38f,-0.92f,z+1.73f,0.10f,0.47f,0.10f,0x51483fff);
+            RoomBox(-2.7f,-0.45f,z,1.1f,0.12f,0.72f,0x9b7049ff);
+            RoomBox(-2.58f,-0.92f,z+0.08f,0.10f,0.47f,0.10f,0x51483fff);
+            RoomBox(-1.72f,-0.92f,z+0.08f,0.10f,0.47f,0.10f,0x51483fff);
+            RoomBox(1.4f,-0.45f,z+1.65f,1.1f,0.12f,0.72f,0x9b7049ff);
+            RoomBox(1.52f,-0.92f,z+1.73f,0.10f,0.47f,0.10f,0x51483fff);
+            RoomBox(2.38f,-0.92f,z+1.73f,0.10f,0.47f,0.10f,0x51483fff);
         }
     } else if(active_room==1) {
         for(i=0;i<4;i++) {
             float z=3.0f+(float)i*4.8f-room_depth;
-            Box(-3.55f,-0.9f,z,0.42f,2.35f,2.6f,0x75533fff);
-            Box(-3.47f,-0.25f,z+0.08f,0.24f,0.06f,2.45f,0x3f332fff);
-            Box(-3.47f,0.48f,z+0.08f,0.24f,0.06f,2.45f,0x3f332fff);
-            Box(-3.47f,1.14f,z+0.08f,0.24f,0.06f,2.45f,0x3f332fff);
-            Box(-3.47f,-0.18f,z+0.22f,0.12f,0.50f,0.25f,0x9c4d45ff);
-            Box(-3.47f,-0.18f,z+0.60f,0.12f,0.50f,0.25f,0x426b8eff);
-            Box(-3.47f,0.55f,z+1.08f,0.12f,0.50f,0.25f,0xa98a43ff);
-            Box(3.08f,-0.9f,z+1.2f,0.42f,2.35f,2.6f,0x75533fff);
-            Box(3.00f,-0.25f,z+1.28f,0.24f,0.06f,2.45f,0x3f332fff);
-            Box(3.00f,0.48f,z+1.28f,0.24f,0.06f,2.45f,0x3f332fff);
+            RoomBox(-3.55f,-0.9f,z,0.42f,2.35f,2.6f,0x75533fff);
+            RoomBox(-3.47f,-0.25f,z+0.08f,0.24f,0.06f,2.45f,0x3f332fff);
+            RoomBox(-3.47f,0.48f,z+0.08f,0.24f,0.06f,2.45f,0x3f332fff);
+            RoomBox(-3.47f,1.14f,z+0.08f,0.24f,0.06f,2.45f,0x3f332fff);
+            RoomBox(-3.47f,-0.18f,z+0.22f,0.12f,0.50f,0.25f,0x9c4d45ff);
+            RoomBox(-3.47f,-0.18f,z+0.60f,0.12f,0.50f,0.25f,0x426b8eff);
+            RoomBox(-3.47f,0.55f,z+1.08f,0.12f,0.50f,0.25f,0xa98a43ff);
+            RoomBox(3.08f,-0.9f,z+1.2f,0.42f,2.35f,2.6f,0x75533fff);
+            RoomBox(3.00f,-0.25f,z+1.28f,0.24f,0.06f,2.45f,0x3f332fff);
+            RoomBox(3.00f,0.48f,z+1.28f,0.24f,0.06f,2.45f,0x3f332fff);
         }
     } else {
-        Box(-3.45f,-0.22f,5.0f-room_depth,0.52f,1.30f,7.0f,0x8d654bff);
-        Box(-3.36f,1.12f,5.1f-room_depth,0.36f,0.12f,6.8f,0xd3bd8cff);
+        RoomBox(-3.45f,-0.22f,5.0f-room_depth,0.52f,1.30f,7.0f,0x8d654bff);
+        RoomBox(-3.36f,1.12f,5.1f-room_depth,0.36f,0.12f,6.8f,0xd3bd8cff);
         for(i=0;i<3;i++) {
             float z=4.0f+(float)i*5.0f-room_depth;
-            Box(-1.75f,-0.52f,z,1.35f,0.12f,1.0f,0x66818aff);
-            Box(-1.62f,-0.92f,z+0.08f,0.12f,0.37f,0.12f,0x424c50ff);
-            Box(-0.63f,-0.92f,z+0.08f,0.12f,0.37f,0.12f,0x424c50ff);
-            Box(1.25f,-0.52f,z+2.1f,1.35f,0.12f,1.0f,0x66818aff);
-            Box(1.38f,-0.92f,z+2.18f,0.12f,0.37f,0.12f,0x424c50ff);
+            RoomBox(-1.75f,-0.52f,z,1.35f,0.12f,1.0f,0x66818aff);
+            RoomBox(-1.62f,-0.92f,z+0.08f,0.12f,0.37f,0.12f,0x424c50ff);
+            RoomBox(-0.63f,-0.92f,z+0.08f,0.12f,0.37f,0.12f,0x424c50ff);
+            RoomBox(1.25f,-0.52f,z+2.1f,1.35f,0.12f,1.0f,0x66818aff);
+            RoomBox(1.38f,-0.92f,z+2.18f,0.12f,0.37f,0.12f,0x424c50ff);
         }
     }
 
     if(!room_reward_taken[active_room] && target_z>0.6f && target_z<23.0f) {
         u32 reward_color=(active_room==0)?0x65a5bfff:((active_room==1)?0xc3a44cff:0x64a66cff);
-        Box(-0.28f,0.05f,target_z,0.56f,0.64f,0.24f,reward_color);
-        Box(-0.18f,0.71f,target_z+0.02f,0.36f,0.08f,0.18f,0xe8dfc8ff);
+        RoomBox(-0.28f,0.05f,target_z,0.56f,0.64f,0.24f,reward_color);
+        RoomBox(-0.18f,0.71f,target_z+0.02f,0.36f,0.08f,0.18f,0xe8dfc8ff);
     }
 
     tiny3d_Project2D();

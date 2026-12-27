@@ -14,5 +14,13 @@
   },
   "environment/wall.png": {
     "mode": "single"
+  },
+  "characters/monitor.png": {
+    "mode": "grid",
+    "grid": "4x1"
+  },
+  "characters/keeper.png": {
+    "mode": "grid",
+    "grid": "4x1"
   }
 }

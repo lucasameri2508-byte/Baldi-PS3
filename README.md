@@ -45,7 +45,9 @@ La carpeta admitida es `assets/import/authorized/`. Ejemplo:
 ```text
 assets/import/authorized/
 ├── characters/
-│   └── teacher.png       # 4 cuadros de animación en una fila
+│   ├── teacher.png       # 4-8 cuadros de animación en una fila
+│   ├── monitor.png       # 4 cuadros del vigilante
+│   └── keeper.png        # 4 cuadros de la criatura de papel
 ├── items/
 │   └── notebook.png      # cuaderno
 ├── ui/
@@ -82,7 +84,7 @@ Revisá `preview.png` para comprobar el orden de los recortes.
 - `generated/environment/floor/floor_000.png`: piso.
 - `generated/environment/wall/wall_000.png`: paredes.
 
-Si falta una textura autorizada, el workflow crea gráficos originales de reserva. El perseguidor principal usa hasta 8 cuadros y el vigilante hasta 4, repitiéndolos en orden. Piso y pared utilizan repetición de textura para cubrir los pasillos. Los recursos importados tienen prioridad: el generador nunca los pisa.
+Si falta una textura autorizada, el workflow crea gráficos originales de reserva. El perseguidor principal usa hasta 8 cuadros; el vigilante y la criatura de papel usan hasta 4 cada uno, repitiéndolos en orden. Piso y pared utilizan repetición de textura para cubrir los pasillos. Los recursos importados tienen prioridad: el generador nunca los pisa.
 
 ## Compilar y obtener el PKG
 
